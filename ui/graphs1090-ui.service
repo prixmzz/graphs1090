@@ -5,7 +5,8 @@ After=collectd.service network.target
 [Service]
 ExecStart=/usr/bin/python3 /usr/share/graphs1090-ui/graphs1090-ui.py daemon
 SyslogIdentifier=graphs1090-ui
-DynamicUser=yes
+# runs as root like graphs1090, because /run/collectd is often root-only;
+# the file system stays read-only apart from /run/graphs1090-ui
 RuntimeDirectory=graphs1090-ui
 RuntimeDirectoryMode=0755
 Nice=19
