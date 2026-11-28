@@ -1,0 +1,21 @@
+# graphs1090-ui settings
+# after changing this file run:  sudo systemctl restart graphs1090-ui
+#
+# Units, page title and colour scheme are taken from /etc/default/graphs1090
+# (range=, fahrenheit=, WWW_TITLE=, WWW_HEADER=, colorscheme=). Anything set
+# here overrides those values for this page only.
+
+# built-in web server, so the page works without lighttpd / nginx
+# set to 0 to turn it off (e.g. when you only use the lighttpd/nginx path)
+HTTP_PORT=8542
+# address to listen on, 127.0.0.1 = this machine only
+HTTP_BIND=0.0.0.0
+
+# where the classic graphs1090 page lives, linked from the header
+CLASSIC_URL=/graphs1090/
+
+# where the JSON data is written (served at <page>/data/)
+DATA_DIR=/run/graphs1090-ui
+
+# collectd RRD directory, leave empty to autodetect like graphs1090 does
+RRD_DIR=

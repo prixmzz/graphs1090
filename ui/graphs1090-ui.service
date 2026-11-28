@@ -1,0 +1,21 @@
+[Unit]
+Description=graphs1090-ui interactive graphs (reads graphs1090 / collectd data)
+After=collectd.service network.target
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/share/graphs1090-ui/graphs1090-ui.py daemon
+SyslogIdentifier=graphs1090-ui
+DynamicUser=yes
+RuntimeDirectory=graphs1090-ui
+RuntimeDirectoryMode=0755
+Nice=19
+IOSchedulingClass=idle
+Restart=always
+RestartSec=30
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

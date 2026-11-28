@@ -7,6 +7,13 @@ Graphs for readsb (wiedehopf fork) and dump1090-fa (based on dump1090-tools by m
 
 Also works for other dump1090 variants supplying stats.json
 
+## Interactive view (graphs1090-ui)
+
+This fork adds an optional interactive page that runs next to graphs1090 as its own service. See [ui/README.md](ui/README.md). Install it with:
+```
+sudo bash -c "$(curl -L -o - https://github.com/prixmzz/graphs1090/raw/master/ui/install.sh)"
+```
+
 ## Installation / Update to current version:
 ```
 sudo bash -c "$(curl -L -o - https://github.com/wiedehopf/graphs1090/raw/master/install.sh)"

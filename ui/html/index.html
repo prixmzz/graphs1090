@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<title>graphs1090</title>
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<link rel="icon" type="image/png" href="graphs-favicon.png">
+	<link rel="apple-touch-icon" href="apple-touch-icon.png">
+	<meta name="apple-mobile-web-app-capable" content="yes">
+	<link rel="stylesheet" href="vendor/uPlot.min.css">
+	<link rel="stylesheet" href="app.css">
+	<script>
+		// apply the saved theme before first paint
+		(function () {
+			try {
+				var t = localStorage.getItem('g1090ui-theme');
+				if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+			} catch (e) {}
+		})();
+	</script>
+</head>
+<body>
+	<header class="hdr">
+		<div class="hdr-in">
+			<div class="brand">
+				<svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+					<rect x="1" y="1" width="30" height="30" rx="8" fill="currentColor" opacity=".14"/>
+					<path d="M7 21.5l5-6 4.5 3.5L25 9.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+				</svg>
+				<div class="brand-txt">
+					<div class="brand-name" id="page-header">Performance Graphs</div>
+					<div class="status" id="status"><span class="dot" id="status-dot"></span><span id="status-text">Connecting…</span></div>
+				</div>
+			</div>
+
+			<div class="range" role="group" aria-label="Time range">
+				<button class="nav-btn" id="btn-prev" title="Earlier" aria-label="Show earlier">
+					<svg viewBox="0 0 24 24"><path d="M14.5 6l-6 6 6 6"/></svg>
+				</button>
+				<button class="range-btn" id="btn-range" aria-haspopup="dialog" aria-expanded="false">
+					<svg class="cal" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
+					<span class="range-txt">
+						<span class="range-title" id="range-title">Last 24 hours</span>
+						<span class="range-sub" id="range-sub">&nbsp;</span>
+					</span>
+					<svg class="chev" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg>
+				</button>
+				<button class="nav-btn" id="btn-next" title="Later" aria-label="Show later">
+					<svg viewBox="0 0 24 24"><path d="M9.5 6l6 6-6 6"/></svg>
+				</button>
+				<button class="live-btn" id="btn-live" title="Follow the latest data">Live</button>
+			</div>
+
+			<div class="hdr-actions">
+				<a class="ghost-btn" id="classic-link" href="/graphs1090/" title="The original graphs1090 page">Classic</a>
+				<button class="icon-btn" id="btn-settings" title="View options" aria-label="View options" aria-haspopup="dialog" aria-expanded="false">
+					<svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+				</button>
+			</div>
+		</div>
+	</header>
+
+	<main id="main">
+		<div id="notice" class="notice" hidden></div>
+		<section class="kpis" id="kpis" aria-label="Summary"></section>
+		<nav class="toc" id="toc" aria-label="Sections"></nav>
+		<div id="sections"></div>
+		<footer class="foot" id="foot"></footer>
+	</main>
+
+	<div class="pop" id="range-pop" role="dialog" aria-label="Choose time range" hidden></div>
+	<div class="pop" id="settings-pop" role="dialog" aria-label="View options" hidden></div>
+	<div class="pop info-pop" id="info-pop" role="dialog" hidden></div>
+	<div class="tooltip" id="tooltip" hidden></div>
+
+	<script src="vendor/uPlot.iife.min.js"></script>
+	<script src="app.js"></script>
+</body>
+</html>
