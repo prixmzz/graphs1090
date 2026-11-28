@@ -38,7 +38,8 @@
 		offline: false,
 		tab: 'overview',
 		stats: null,
-		acWindow: load('g1090ui-acwin', 'today'),
+		acnow: null,
+		lastViews: null,
 	};
 
 	// ------------------------------------------------------------ icons (Lucide, ISC licence)
@@ -1725,7 +1726,8 @@
 			updateRangeUi();
 			updateStatus();
 			updateFooter();
-			if (state.tab === 'overview') renderTiles(views);
+			state.lastViews = views;
+			if (state.tab === 'overview') { renderTiles(views); renderSummary(); }
 			var ctx = { hasAirspy: !!(views.adsb && views.adsb.has('cpu_airspy')), cmp: cmp ? { offset: cmp.offset, label: cmp.label, views: cviews } : null };
 			Object.keys(state.charts).forEach(function (id) {
 				var c = state.charts[id];
@@ -1783,7 +1785,6 @@
 		TABS.forEach(function (t) { $('tab-' + t[0]).hidden = t[0] !== name; });
 		each($('tabs').children, function (b) { b.setAttribute('aria-selected', String(b.dataset.tab === name)); });
 		// the shared time range only applies to the chart pages
-		$('btn-range').hidden = name === 'aircraft';
 		closePop();
 		if (silent) return;
 		syncUrl();
@@ -1791,7 +1792,7 @@
 		render();
 	}
 
-	// ------------------------------------------------------------ aircraft log statistics
+	// ------------------------------------------------------------ aircraft log statistics (follow the range menu)
 
 	var AIRLINES = {
 		AAL: 'American', ACA: 'Air Canada', AFR: 'Air France', AUA: 'Austrian', AZA: 'ITA Airways', BAW: 'British Airways',
@@ -1799,33 +1800,57 @@
 		DLH: 'Lufthansa', EIN: 'Aer Lingus', ELY: 'El Al', ETD: 'Etihad', ETH: 'Ethiopian', EWG: 'Eurowings', EXS: 'Jet2',
 		EZY: 'easyJet', EJU: 'easyJet Europe', EZS: 'easyJet Switzerland', FDX: 'FedEx', FIN: 'Finnair', GEC: 'Lufthansa Cargo',
 		IBE: 'Iberia', ICE: 'Icelandair', KLM: 'KLM', LOG: 'Loganair', LOT: 'LOT', MSR: 'EgyptAir', NAX: 'Norwegian', NOZ: 'Norwegian',
-		NJE: 'NetJets Europe', PIA: 'PIA', QFA: 'Qantas', QTR: 'Qatar', RCH: 'US Air Force (Reach)', RRR: 'Royal Air Force',
+		NSZ: 'Norwegian Sweden', NJE: 'NetJets Europe', PIA: 'PIA', QFA: 'Qantas', QTR: 'Qatar', RCH: 'US Air Force (Reach)', RRR: 'Royal Air Force',
 		RYR: 'Ryanair', RUK: 'Ryanair UK', SAS: 'SAS', SIA: 'Singapore', SWR: 'Swiss', TAP: 'TAP', THY: 'Turkish', TOM: 'TUI',
-		TRA: 'Transavia', UAE: 'Emirates', UAL: 'United', UPS: 'UPS', VIR: 'Virgin Atlantic', VLG: 'Vueling', WZZ: 'Wizz Air',
-		WUK: 'Wizz Air UK', SHT: 'BA Shuttle', CPA: 'Cathay Pacific', JAL: 'Japan Airlines', ANA: 'All Nippon', KAL: 'Korean Air',
-		AIC: 'Air India', SVA: 'Saudia', GFA: 'Gulf Air', OMA: 'Oman Air', AMX: 'Aeromexico', LAN: 'LATAM',
+		TRA: 'Transavia', TVS: 'Smartwings', UAE: 'Emirates', UAL: 'United', UPS: 'UPS', VIR: 'Virgin Atlantic', VLG: 'Vueling',
+		WZZ: 'Wizz Air', WUK: 'Wizz Air UK', SHT: 'BA Shuttle', CPA: 'Cathay Pacific', JAL: 'Japan Airlines', ANA: 'All Nippon',
+		KAL: 'Korean Air', AIC: 'Air India', SVA: 'Saudia', GFA: 'Gulf Air', OMA: 'Oman Air', AMX: 'Aeromexico', LAN: 'LATAM',
+		AEA: 'Air Europa', BTI: 'airBaltic', CTN: 'Croatia Airlines', DAH: 'Air Algerie', RAM: 'Royal Air Maroc', TUI: 'TUIfly',
 	};
-	var AC_WINDOWS = [['today', 'Today'], ['7d', '7 days'], ['30d', '30 days'], ['all', 'All time']];
+	var STAT_KEYS = ['1h', '2h', '6h', '12h', '24h', '48h', '7d', '30d', '1y', 'all'];
 
-	var statsAt = 0, statsBusy = false;
-	function loadStats(force) {
-		var maxAge = state.stats === false ? 10000 : 50000;
-		if (statsBusy || (!force && state.stats !== null && Date.now() - statsAt < maxAge)) { renderStatsViews(); return; }
-		statsBusy = true;
-		getJSON('stats.json').then(function (d) {
-			state.stats = d;
-			statsAt = Date.now();
+	var statsCache = {}, statsBusy = {};
+	function statsUrl() {
+		if (state.preset && STAT_KEYS.indexOf(state.preset) >= 0) return 'acstats-' + state.preset + '.json';
+		return null; // custom range: asked from the built-in server
+	}
+
+	function getStats(url, api) {
+		var c = statsCache[url];
+		if (c && Date.now() - c.at < (c.data ? 50000 : 10000)) return Promise.resolve(c.data);
+		if (statsBusy[url]) return statsBusy[url];
+		var p = (api ? fetch(url, { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+			: getJSON(url)).then(function (d) {
+			statsCache[url] = { data: d, at: Date.now() };
+			return d;
 		}).catch(function () {
-			state.stats = false;
-			statsAt = Date.now();
-		}).then(function () {
-			statsBusy = false;
+			statsCache[url] = { data: false, at: Date.now() };
+			return false;
+		}).then(function (d) { delete statsBusy[url]; return d; });
+		statsBusy[url] = p;
+		return p;
+	}
+
+	function loadStats() {
+		var url = statsUrl();
+		var job = url ? getStats(url) : getStats('api/stats?from=' + Math.floor(state.from / 60) * 60 + '&to=' + Math.floor(state.to / 60) * 60, true);
+		var wantFrom = state.from, wantTo = state.to;
+		Promise.all([job, getStats('acnow.json')]).then(function (r) {
+			if (wantFrom !== state.from || wantTo !== state.to) return;
+			state.stats = r[0];
+			state.acnow = r[1];
+			state.customUnsupported = !url && r[0] === false;
 			renderStatsViews();
 		});
 	}
 	function renderStatsViews() {
-		if (state.tab === 'overview') { renderToday(); renderOverviewTables(); }
+		if (state.tab === 'overview') { renderSummary(); renderOverviewTables(); }
 		if (state.tab === 'aircraft') renderAircraft();
+	}
+
+	function rangeName() {
+		var opt = RANGE_OPTIONS.filter(function (o) { return o[0] === state.preset; })[0];
+		return opt ? opt[1] : state.preset ? presetLabel(state.preset) : rangeText(state.from, state.to);
 	}
 
 	function fmtCount(v) {
@@ -1855,13 +1880,12 @@
 	}
 
 	function table(cols, rows, empty) {
-		if (!rows.length) return '<div class="empty-tbl">' + esc(empty || 'Nothing yet') + '</div>';
+		if (!rows.length) return '<div class="empty-tbl">' + esc(empty || 'Nothing in this range') + '</div>';
 		var h = '<div class="tbl-wrap"><table class="tbl"><thead><tr>' + cols.map(function (c) {
 			return '<th class="' + (c.cls || '') + '">' + esc(c.h) + '</th>';
 		}).join('') + '</tr></thead><tbody>';
 		var shade = alpha(cssVar('--fg'), 0.07);
 		rows.forEach(function (r) {
-			// share bar behind the whole row
 			var st = r.bar != null ? ' style="background:linear-gradient(90deg,' + shade + ' ' + (r.bar * 100).toFixed(1) + '%,transparent ' + (r.bar * 100).toFixed(1) + '%)"' : '';
 			h += '<tr' + st + '>' + r.cells.map(function (cell, i) {
 				return '<td class="' + (cols[i].cls || '') + '">' + cell + '</td>';
@@ -1884,95 +1908,94 @@
 		}).join('');
 	}
 
-	// ---- overview: today in numbers, right now, top types
+	// ---- overview: the selected range in numbers, right now, types, first time seen
 
-	function midnight() { var d = new Date(); d.setHours(0, 0, 0, 0); return Math.floor(d.getTime() / 1000); }
-
-	function renderToday() {
-		var box = $('today');
-		var t2 = (state.manifest.tiers || []).filter(function (t) { return t.name === '2d' && t.updated > 0; })[0];
-		if (!t2 || !state.manifest.groups.adsb) { box.hidden = true; return; }
-		loadGroup('adsb', t2).then(function (d) {
-			if (!d) return;
-			var mid = midnight(), msgs = 0, pos = 0, peak = null, peakT = null, n = 0;
-			var loc = d.cols.msg_local || [], rem = d.cols.msg_remote || [], p = d.cols.msg_pos || [], am = d.cols.ac_total_max || d.cols.ac_total || [];
-			for (var i = 0; i < d.n; i++) {
-				var t = d.start + i * d.step;
-				if (t < mid) continue;
-				if (loc[i] != null || rem[i] != null) { msgs += ((loc[i] || 0) + (rem[i] || 0)) * d.step; n++; }
-				if (p[i] != null) pos += p[i] * d.step;
-				if (am[i] != null && (peak == null || am[i] > peak)) { peak = am[i]; peakT = t; }
-			}
-			var s = state.stats && state.stats.windows ? state.stats.windows.today : null;
-			var cells = [
-				{ k: 'Messages', icon: 'activity', v: esc(fmtCount(msgs)), s: n ? 'avg ' + esc(fmtNum(msgs / (n * d.step), 0)) + ' /s' : '' },
-				{ k: 'Positions', icon: 'pin', v: esc(fmtCount(pos)) },
-				{ k: 'Peak aircraft', icon: 'trending', v: esc(fmtNum(peak, 0)), s: peakT ? 'at ' + esc(fmtClock(peakT)) : '' },
-			];
-			if (s) {
-				var fur = s.furthest && s.furthest[0];
-				cells.push(
-					{ k: 'Different aircraft', icon: 'plane', v: esc(fmtCount(s.unique)), s: esc(fmtCount(s.new)) + ' never seen before' },
-					{ k: 'Types', icon: 'tag', v: esc(fmtCount(s.types_count)), s: s.types[0] ? 'most ' + esc(s.types[0].type) : '' },
-					{ k: 'Furthest', icon: 'crosshair', v: fur ? esc(fmtNum(nmTo(fur.value), 0)) : '-', u: fur ? rangeUnit().u : '', s: fur ? esc((fur.reg || fur.hex.toUpperCase()) + (fur.type ? ' · ' + fur.type : '')) : '' },
-					{ k: 'Military', icon: 'shield', v: esc(fmtCount(s.military)) }
-				);
-			}
-			box.innerHTML = statCells(icon('calendar') + 'Today · since ' + esc(fmtClock(mid)), cells);
-			box.hidden = false;
-		});
+	function renderSummary() {
+		var box = $('today'), v = state.lastViews && state.lastViews.adsb;
+		if (!v) { box.hidden = true; return; }
+		var msgs = 0, pos = 0, n = 0, peak = null, peakT = null;
+		var loc = v.col('msg_local') || [], rem = v.col('msg_remote') || [], p = v.col('msg_pos') || [];
+		var am = v.has('ac_total_max') ? v.col('ac_total_max') : (v.col('ac_total') || []);
+		for (var i = 0; i < v.x.length; i++) {
+			if (loc[i] != null || rem[i] != null) { msgs += ((loc[i] || 0) + (rem[i] || 0)) * v.step; n++; }
+			if (p[i] != null) pos += p[i] * v.step;
+			if (am[i] != null && (peak == null || am[i] > peak)) { peak = am[i]; peakT = v.x[i]; }
+		}
+		var cells = [
+			{ k: 'Messages', icon: 'activity', v: esc(fmtCount(msgs)), s: n ? 'avg ' + esc(fmtNum(msgs / (n * v.step), 0)) + ' /s' : '' },
+			{ k: 'Positions', icon: 'pin', v: esc(fmtCount(pos)) },
+			{ k: 'Peak aircraft', icon: 'trending', v: esc(fmtNum(peak, 0)), s: peakT ? esc(fmtTime(peakT)) : '' },
+		];
+		var s = state.stats;
+		if (s) {
+			var fur = s.furthest && s.furthest[0];
+			cells.push(
+				{ k: 'Different aircraft', icon: 'plane', v: esc(fmtCount(s.unique)), s: esc(fmtCount(s.new)) + ' never seen before' },
+				{ k: 'Types', icon: 'tag', v: esc(fmtCount(s.types_count)), s: s.types && s.types[0] ? 'most ' + esc(s.types[0].type) : '' },
+				{ k: 'Furthest', icon: 'crosshair', v: fur ? esc(fmtNum(nmTo(fur.value), 0)) : '-', u: fur ? rangeUnit().u : '', s: fur ? esc((fur.reg || fur.hex.toUpperCase()) + (fur.type ? ' · ' + fur.type : '')) : '' },
+				{ k: 'Military', icon: 'shield', v: esc(fmtCount(s.military)) }
+			);
+		}
+		box.innerHTML = statCells(icon('calendar') + esc(rangeName()), cells);
+		box.hidden = false;
 	}
 
 	function renderOverviewTables() {
-		var box = $('ov-tables'), st = state.stats;
-		if (!st) { box.innerHTML = ''; return; }
-		var cur = (st.now && st.now.list) || [];
-		var html = acCard('Right now', 'radio',
-			table([{ h: 'Aircraft' }, { h: 'Type' }, { h: 'Altitude', cls: 'num' }, { h: 'Speed', cls: 'num' }, { h: 'Distance', cls: 'num' }],
-				cur.slice(0, 12).map(function (a) {
-					var alt = a.alt === 'ground' ? 'ground' : a.alt != null ? Math.round(a.alt).toLocaleString('en-US') + ' ft' : '-';
-					return { cells: [acName(a) + (a.mil ? '<span class="badge">mil</span>' : ''), typeCell(a), esc(alt), a.gs != null ? esc(fmtNum(a.gs, 0)) + ' kt' : '-', esc(distStr(a.dist))] };
-				}), 'No aircraft in range'),
-			st.now ? st.now.count + ' tracked · ' + st.now.with_pos + ' with position · furthest first' : '');
-		var w = st.windows.today, top = (w.types || [])[0];
-		html += acCard('Types today', 'tag',
-			table([{ h: '#', cls: 'rank' }, { h: 'Type' }, { h: 'Aircraft', cls: 'num' }],
-				(w.types || []).slice(0, 8).map(function (t, i) {
-					return { bar: top ? t.n / top.n : 0, cells: [String(i + 1), '<span class="mono">' + esc(t.type) + '</span> <span class="dim">' + esc(t.desc || '') + '</span>', esc(fmtCount(t.n))] };
-				}), 'No type information yet'),
-			'');
-		html += acCard('First time seen today', 'sparkles',
-			table([{ h: 'Aircraft' }, { h: 'Type' }, { h: 'At', cls: 'num' }],
-				(w.newest || []).slice(0, 8).map(function (a) { return { cells: [acName(a), typeCell(a), esc(fmtClock(a.first))] }; }),
-				'No new aircraft yet today'),
-			esc(fmtCount(w.new)) + ' new today');
+		var box = $('ov-tables'), s = state.stats, nowd = state.acnow;
+		var html = '';
+		if (nowd) {
+			var cur = nowd.list || [];
+			html += acCard('Right now', 'radio',
+				table([{ h: 'Aircraft' }, { h: 'Type' }, { h: 'Altitude', cls: 'num' }, { h: 'Speed', cls: 'num' }, { h: 'Distance', cls: 'num' }],
+					cur.slice(0, 12).map(function (a) {
+						var alt = a.alt === 'ground' ? 'ground' : a.alt != null ? Math.round(a.alt).toLocaleString('en-US') + ' ft' : '-';
+						return { cells: [acName(a) + (a.mil ? '<span class="badge">mil</span>' : ''), typeCell(a), esc(alt), a.gs != null ? esc(fmtNum(a.gs, 0)) + ' kt' : '-', esc(distStr(a.dist))] };
+					}), 'No aircraft in range'),
+				nowd.count + ' tracked · ' + nowd.with_pos + ' with position · furthest first');
+		}
+		if (s) {
+			var top = (s.types || [])[0];
+			html += acCard('Types', 'tag',
+				table([{ h: '#', cls: 'rank' }, { h: 'Type' }, { h: 'Aircraft', cls: 'num' }],
+					(s.types || []).slice(0, 8).map(function (t, i) {
+						return { bar: top ? t.n / top.n : 0, cells: [String(i + 1), '<span class="mono">' + esc(t.type) + '</span> <span class="dim">' + esc(t.desc || '') + '</span>', esc(fmtCount(t.n))] };
+					}), 'No type information in this range'),
+				rangeName());
+			html += acCard('First time seen', 'sparkles',
+				table([{ h: 'Aircraft' }, { h: 'Type' }, { h: 'When', cls: 'num' }],
+					(s.newest || []).slice(0, 8).map(function (a) { return { cells: [acName(a), typeCell(a), '<span title="' + esc(fmtTime(a.first, { year: true })) + '">' + esc(fmtAgoTs(a.first)) + '</span>'] }; }),
+					'No new aircraft in this range'),
+				esc(fmtCount(s.new)) + ' new · ' + rangeName());
+		}
 		box.innerHTML = html;
 	}
 
 	// ---- aircraft page
 
 	function renderAircraft() {
-		var head = $('ac-head'), tiles = $('ac-tiles'), grid = $('ac-grid'), st = state.stats;
-		var segHtml = '<div class="seg" role="radiogroup" aria-label="Period">' + AC_WINDOWS.map(function (w) {
-			return '<button type="button" role="radio" data-val="' + w[0] + '" aria-checked="' + (state.acWindow === w[0]) + '">' + w[1] + '</button>';
-		}).join('') + '</div>';
-		if (st === null) { head.innerHTML = segHtml; grid.innerHTML = '<div class="loading">Loading aircraft statistics...</div>'; tiles.innerHTML = ''; bindAcSeg(); return; }
-		if (st === false || !st.windows) {
+		var head = $('ac-head'), tiles = $('ac-tiles'), grid = $('ac-grid'), w = state.stats, nowd = state.acnow;
+		if (state.customUnsupported) {
+			head.innerHTML = '';
+			tiles.innerHTML = '';
+			grid.innerHTML = '<div class="banner">' + icon('alert') + '<div><b>Custom ranges need the built-in server.</b> Open the page on port 8542, or pick a range from the menu.</div></div>';
+			return;
+		}
+		if (w === undefined || w === null) { head.innerHTML = ''; tiles.innerHTML = ''; grid.innerHTML = '<div class="loading">Loading aircraft statistics...</div>'; return; }
+		if (w === false) {
 			head.innerHTML = '';
 			tiles.innerHTML = '';
 			grid.innerHTML = '<div class="banner">' + icon('alert') + '<div><b>No aircraft statistics yet.</b> The aircraft log reads the decoder\'s aircraft.json. ' +
 				'If it cannot find it, set <code>AIRCRAFT_DIR</code> in <code>/etc/default/graphs1090-ui</code>.</div></div>';
 			return;
 		}
-		var key = state.acWindow, w = st.windows[key] || st.windows.today, label = AC_WINDOWS.filter(function (x) { return x[0] === key; })[0][1].toLowerCase();
-		head.innerHTML = segHtml + '<span class="meta">tracking since ' + esc(st.since ? fmtTime(st.since, { year: true, dateOnly: true }) : '-') +
-			' · ' + esc(fmtCount(st.windows.all.unique)) + ' aircraft logged' + (st.source ? ' · ' + esc(st.source) : '') + '</span>';
-		bindAcSeg();
+		var label = rangeName();
+		head.innerHTML = '<span class="meta">' + esc(label) + ' · logging since ' + esc(w.since ? fmtTime(w.since, { year: true, dateOnly: true }) : '-') +
+			' · ' + esc(fmtCount(w.logged)) + ' aircraft logged' + (w.detail === 'day' ? ' · daily detail' : '') + (nowd && nowd.source ? ' · ' + esc(nowd.source) : '') + '</span>';
 
 		tiles.className = 'today';
 		tiles.innerHTML = statCells('', [
 			{ k: 'Different aircraft', icon: 'plane', v: esc(fmtCount(w.unique)) },
-			{ k: 'First time seen', icon: 'sparkles', v: esc(fmtCount(w.new)), s: key === 'all' ? '' : 'never seen before' },
+			{ k: 'First time seen', icon: 'sparkles', v: esc(fmtCount(w.new)), s: 'never seen before' },
 			{ k: 'Types', icon: 'tag', v: esc(fmtCount(w.types_count)) },
 			{ k: 'Callsigns', icon: 'list', v: esc(fmtCount(w.flights)) },
 			{ k: 'Visits', icon: 'repeat', v: esc(fmtCount(w.visits)), s: w.unique ? (w.visits / w.unique).toFixed(1) + ' per aircraft' : '', title: 'A visit ends when an aircraft is not heard for 30 minutes' },
@@ -1991,47 +2014,38 @@
 			table([{ h: '#', cls: 'rank' }, { h: 'Code' }, { h: 'Airline' }, { h: 'Aircraft', cls: 'num' }, { h: 'Flights', cls: 'num' }],
 				(w.operators || []).map(function (o, i) {
 					return { bar: topO ? o.n / topO.n : 0, cells: [String(i + 1), '<span class="mono">' + esc(o.op) + '</span>', '<span class="dim">' + esc(AIRLINES[o.op] || '') + '</span>', esc(fmtCount(o.n)), esc(fmtCount(o.flights))] };
-				}), 'No airline callsigns yet'), 'from callsigns');
+				}), 'No airline callsigns in this range'), 'from callsigns');
 		html += acCard('Seen most often', 'repeat',
 			table([{ h: '#', cls: 'rank' }, { h: 'Aircraft' }, { h: 'Type' }, { h: 'Visits', cls: 'num' }, { h: 'Days', cls: 'num' }],
 				(w.regulars || []).map(function (a, i) { return { cells: [String(i + 1), acName(a), typeCell(a), esc(fmtCount(a.visits)), esc(fmtCount(a.days))] }; })),
 			'a visit ends after 30 min unheard');
+		html += acCard('Range by direction', 'compass', polarSvg(w.sectors, w.sectors_all, state.preset === 'all'), 'this range vs all time', { pad: true });
 		html += acCard('Furthest', 'crosshair',
 			table([{ h: '#', cls: 'rank' }, { h: 'Aircraft' }, { h: 'Type' }, { h: 'Distance', cls: 'num' }],
-				(w.furthest || []).map(function (a, i) { return { cells: [String(i + 1), acName(a), typeCell(a), esc(distStr(a.value))] }; })), '');
+				(w.furthest || []).map(function (a, i) { return { cells: [String(i + 1), acName(a), typeCell(a), esc(distStr(a.value))] }; })));
 		html += acCard('Highest', 'mountain',
 			table([{ h: '#', cls: 'rank' }, { h: 'Aircraft' }, { h: 'Type' }, { h: 'Altitude', cls: 'num' }],
-				(w.highest || []).map(function (a, i) { return { cells: [String(i + 1), acName(a), typeCell(a), esc(Math.round(a.value).toLocaleString('en-US')) + ' ft'] }; })), '');
+				(w.highest || []).map(function (a, i) { return { cells: [String(i + 1), acName(a), typeCell(a), esc(Math.round(a.value).toLocaleString('en-US')) + ' ft'] }; })));
 		html += acCard('Fastest', 'zap',
 			table([{ h: '#', cls: 'rank' }, { h: 'Aircraft' }, { h: 'Type' }, { h: 'Ground speed', cls: 'num' }],
-				(w.fastest || []).map(function (a, i) { return { cells: [String(i + 1), acName(a), typeCell(a), esc(fmtNum(a.value, 0)) + ' kt'] }; })), '');
-		html += acCard('Range by direction', 'compass', polarSvg(w.sectors, st.windows.all.sectors, key) , label + ' vs all time', { pad: true });
-		html += acCard('Altitudes', 'mountain', altSvg(w.altitudes), 'share of time at each altitude, ' + label, { pad: true });
+				(w.fastest || []).map(function (a, i) { return { cells: [String(i + 1), acName(a), typeCell(a), esc(fmtNum(a.value, 0)) + ' kt'] }; })));
+		html += acCard('Altitudes', 'mountain', altSvg(w.altitudes), 'share of time at each altitude', { pad: true });
 		html += acCard('First time seen', 'sparkles',
 			table([{ h: 'Aircraft' }, { h: 'Type' }, { h: 'First seen', cls: 'num' }],
 				(w.newest || []).map(function (a) { return { cells: [acName(a), typeCell(a), '<span title="' + esc(fmtTime(a.first, { year: true })) + '">' + esc(fmtAgoTs(a.first)) + '</span>'] }; }),
-				'No new aircraft in this period'), 'newest first');
+				'No new aircraft in this range'), 'newest first');
 		html += acCard('Rare types', 'trophy',
 			table([{ h: 'Type' }, { h: 'Aircraft' }, { h: 'Last seen', cls: 'num' }],
 				(w.rare || []).map(function (a) { return { cells: ['<span class="mono">' + esc(a.type) + '</span> <span class="dim">' + esc(a.desc || '') + '</span>', acName(a), esc(fmtAgoTs(a.last))] }; }),
-				'No one-of-a-kind types in this period'), 'only one of its type ever seen');
+				'No one-of-a-kind types in this range'), 'only one of its type ever seen');
 		html += acCard('Military', 'shield',
 			table([{ h: 'Aircraft' }, { h: 'Type' }, { h: 'Last seen', cls: 'num' }],
 				(w.military_list || []).map(function (a) { return { cells: [acName(a), typeCell(a), esc(fmtAgoTs(a.last))] }; }),
-				'No military aircraft in this period'), 'from the aircraft database flags');
-		html += acCard('Aircraft per day', 'calendar', dailySvg(st.daily || []), 'last 90 days', { pad: true, wide: true });
-		html += acCard('Aircraft by hour', 'clock', hourSvg(st.hourly_today || {}, st.hourly_typical || {}), 'today vs the 4-week average', { pad: true, wide: true });
+				'No military aircraft in this range'), 'from the aircraft database flags');
+		var unit = w.series ? w.series.unit : 'day';
+		html += acCard('Aircraft per ' + unit, 'calendar', seriesSvg(w.series), 'new and returning aircraft', { pad: true, wide: true });
+		if (w.by_hour) html += acCard('Time of day', 'clock', hourSvg(w.by_hour, w.by_hour_typical || {}), 'average aircraft per hour, this range vs the last 4 weeks', { pad: true, wide: true });
 		grid.innerHTML = html;
-	}
-
-	function bindAcSeg() {
-		each($('ac-head').querySelectorAll('.seg button'), function (b) {
-			b.onclick = function () {
-				state.acWindow = b.dataset.val;
-				save('g1090ui-acwin', state.acWindow);
-				renderAircraft();
-			};
-		});
 	}
 
 	// ---- small SVG charts for the aircraft page
@@ -2042,7 +2056,7 @@
 		return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p;
 	}
 
-	function polarSvg(sectors, allSectors, key) {
+	function polarSvg(sectors, allSectors, isAll) {
 		var keys = Object.keys(allSectors || {});
 		if (!keys.length) return '<div class="empty-tbl">Needs aircraft positions and the receiver location (receiver.json)</div>';
 		var S = 320, c = S / 2, R = 128, n = 72;
@@ -2058,7 +2072,7 @@
 			}
 			return pts.join(' ');
 		}
-		var h = '<svg class="svgchart" viewBox="0 0 ' + S + ' ' + S + '" style="max-width:420px;margin:0 auto" role="img" aria-label="Maximum range in each direction">';
+		var h = '<svg class="svgchart" viewBox="0 0 ' + S + ' ' + S + '" style="max-width:360px;margin:0 auto" role="img" aria-label="Maximum range in each direction">';
 		for (var d = step; d <= top + 1e-9; d += step) {
 			var rr = d / top * R;
 			h += '<circle class="grid-l" cx="' + c + '" cy="' + c + '" r="' + rr.toFixed(1) + '"/>';
@@ -2069,11 +2083,11 @@
 			h += '<text x="' + l[1] + '" y="' + l[2] + '" text-anchor="middle">' + l[0] + '</text>';
 		});
 		h += '<polygon points="' + poly(allSectors) + '" fill="' + alpha(cssVar('--fg'), 0.06) + '" stroke="' + cssVar('--muted') + '" stroke-width="1" stroke-dasharray="3 3"/>';
-		if (key !== 'all' && sectors && Object.keys(sectors).length) {
+		if (!isAll && sectors && Object.keys(sectors).length) {
 			h += '<polygon points="' + poly(sectors) + '" fill="' + alpha(C(1), 0.2) + '" stroke="' + C(1) + '" stroke-width="1.5"/>';
 		}
 		h += '<circle cx="' + c + '" cy="' + c + '" r="2.5" fill="' + cssVar('--fg') + '"/></svg>';
-		h += '<div class="legend-inline">' + (key !== 'all' ? '<span><i style="background:' + C(1) + '"></i>' + esc(AC_WINDOWS.filter(function (x) { return x[0] === key; })[0][1]) + '</span>' : '') +
+		h += '<div class="legend-inline">' + (!isAll ? '<span><i style="background:' + C(1) + '"></i>' + esc(rangeName()) + '</span>' : '') +
 			'<span><i style="background:' + alpha(cssVar('--fg'), 0.2) + ';outline:1px dashed ' + cssVar('--muted') + '"></i>All time</span>' +
 			'<span>furthest ever ' + esc(distStr(maxNm)) + '</span></div>';
 		return h;
@@ -2081,11 +2095,11 @@
 
 	function altSvg(alts) {
 		var keys = Object.keys(alts || {});
-		if (!keys.length) return '<div class="empty-tbl">No altitude data yet</div>';
+		if (!keys.length) return '<div class="empty-tbl">No altitude data in this range</div>';
 		var maxB = 0, total = 0;
 		keys.forEach(function (k) { total += alts[k]; if (+k > maxB) maxB = +k; });
 		maxB = Math.max(maxB, 40);
-		var W = 600, H = 170, pad = 22, bw = (W - 10) / (maxB + 1), maxV = 0;
+		var W = 600, H = 150, pad = 22, bw = (W - 10) / (maxB + 1), maxV = 0;
 		for (var b = 0; b <= maxB; b++) maxV = Math.max(maxV, (alts[String(b)] || 0) / total);
 		var h = '<svg class="svgchart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Share of time spent at each altitude">';
 		for (var i = 0; i <= maxB; i++) {
@@ -2094,52 +2108,73 @@
 				'<title>' + fmtNum(i * 1000, 0) + ' - ' + fmtNum(i * 1000 + 999, 0) + ' ft: ' + (100 * v).toFixed(1) + '%</title></rect>';
 		}
 		h += '<line class="grid-l" x1="5" x2="' + (W - 5) + '" y1="' + (H - pad) + '" y2="' + (H - pad) + '"/>';
-		for (var k = 0; k <= maxB; k += 10) h += '<text x="' + (5 + k * bw + bw / 2).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle">' + (k ? k + 'k ft' : 'ground') + '</text>';
+		for (var k = 0; k <= maxB; k += 10) {
+			var anchor = k === 0 ? 'start' : k + 10 > maxB ? 'end' : 'middle';
+			var lx = k === 0 ? 5 : 5 + k * bw + bw / 2;
+			h += '<text x="' + lx.toFixed(1) + '" y="' + (H - 6) + '" text-anchor="' + anchor + '">' + (k ? k + 'k ft' : 'ground') + '</text>';
+		}
 		return h + '</svg>';
 	}
 
-	function dailySvg(days) {
-		if (!days.length) return '<div class="empty-tbl">No days logged yet</div>';
-		var W = 1000, H = 170, pad = 22, n = days.length, bw = (W - 10) / Math.max(n, 30), maxV = 0;
-		days.forEach(function (d) { if (d.unique > maxV) maxV = d.unique; });
+	function seriesSvg(series) {
+		var bins = (series && series.bins) || [];
+		if (!bins.length) return '<div class="empty-tbl">Nothing logged in this range yet</div>';
+		var unit = series.unit, W = 1000, H = 160, pad = 22, n = bins.length;
+		var slots = Math.max(n, unit === 'hour' ? 24 : 14), bw = (W - 10) / slots, maxV = 0;
+		bins.forEach(function (d) { if (d.unique > maxV) maxV = d.unique; });
 		var step = niceStep(maxV || 1, 3);
-		var h = '<svg class="svgchart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Different aircraft per day">';
+		var label = function (d) {
+			if (unit === 'hour') return fmtClock(d.t);
+			var dt = new Date(d.day + 'T12:00:00');
+			return dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+		};
+		var h = '<svg class="svgchart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Different aircraft per ' + unit + '">';
 		for (var g = step; g <= maxV; g += step) {
 			var gy = H - pad - g / maxV * (H - pad - 8);
 			h += '<line class="grid-l" x1="5" x2="' + (W - 5) + '" y1="' + gy.toFixed(1) + '" y2="' + gy.toFixed(1) + '" stroke-dasharray="2 4"/><text x="' + (W - 6) + '" y="' + (gy - 3).toFixed(1) + '" text-anchor="end">' + fmtCount(g) + '</text>';
 		}
-		days.forEach(function (d, i) {
-			var x = 5 + i * bw + 1, uh = maxV ? d.unique / maxV * (H - pad - 8) : 0, nh = maxV ? d.new / maxV * (H - pad - 8) : 0;
-			var tip = d.day + ': ' + fmtCount(d.unique) + ' aircraft, ' + fmtCount(d.new) + ' first time';
-			h += '<g><title>' + esc(tip) + '</title><rect class="bar" x="' + x.toFixed(1) + '" y="' + (H - pad - uh).toFixed(1) + '" width="' + Math.max(1, bw - 2).toFixed(1) + '" height="' + (uh - nh).toFixed(1) + '" rx="1.5" fill="' + cssVar('--muted') + '" fill-opacity=".5"/>' +
-				'<rect class="bar" x="' + x.toFixed(1) + '" y="' + (H - pad - nh).toFixed(1) + '" width="' + Math.max(1, bw - 2).toFixed(1) + '" height="' + nh.toFixed(1) + '" rx="1.5" fill="' + C(1) + '"/></g>';
+		var barW = Math.max(1, Math.min(bw - 2, 40));
+		bins.forEach(function (d, i) {
+			var x = 5 + i * bw + (bw - barW) / 2, uh = maxV ? d.unique / maxV * (H - pad - 8) : 0, nh = maxV ? Math.min(d.new, d.unique) / maxV * (H - pad - 8) : 0;
+			var tip = (unit === 'hour' ? fmtTime(d.t) : unit === 'week' ? 'Week of ' + label(d) : label(d)) + ': ' + fmtCount(d.unique) + ' aircraft, ' + fmtCount(d.new) + ' first time';
+			h += '<g><title>' + esc(tip) + '</title><rect class="bar" x="' + x.toFixed(1) + '" y="' + (H - pad - uh).toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + Math.max(0, uh - nh).toFixed(1) + '" rx="1.5" fill="' + cssVar('--muted') + '" fill-opacity=".5"/>' +
+				'<rect class="bar" x="' + x.toFixed(1) + '" y="' + (H - pad - nh).toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + nh.toFixed(1) + '" rx="1.5" fill="' + C(1) + '"/></g>';
 		});
 		h += '<line class="grid-l" x1="5" x2="' + (W - 5) + '" y1="' + (H - pad) + '" y2="' + (H - pad) + '"/>';
-		[0, Math.floor((n - 1) / 2), n - 1].forEach(function (i, j) {
-			var dt = new Date(days[i].day + 'T12:00:00');
-			h += '<text x="' + (5 + i * bw + bw / 2).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="' + (j === 0 ? 'start' : j === 2 ? 'end' : 'middle') + '">' + esc(dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })) + '</text>';
-		});
+		// a few labels, never overlapping
+		var maxLabels = Math.min(n, 6), seen = {};
+		for (var j = 0; j < maxLabels; j++) {
+			var idx = maxLabels === 1 ? 0 : Math.round(j * (n - 1) / (maxLabels - 1));
+			if (seen[idx]) continue;
+			seen[idx] = 1;
+			var cx = 5 + idx * bw + bw / 2;
+			var anchor = n === 1 ? 'middle' : j === 0 ? 'start' : j === maxLabels - 1 ? 'end' : 'middle';
+			if (anchor === 'start') cx = Math.max(5, cx - bw / 2);
+			if (anchor === 'end') cx = Math.min(W - 5, cx + bw / 2);
+			h += '<text x="' + cx.toFixed(1) + '" y="' + (H - 6) + '" text-anchor="' + anchor + '">' + esc(label(bins[idx])) + '</text>';
+		}
 		h += '</svg><div class="legend-inline"><span><i style="background:' + cssVar('--muted') + ';opacity:.5"></i>Seen before</span><span><i style="background:' + C(1) + '"></i>First time</span></div>';
 		return h;
 	}
 
-	function hourSvg(today, typical) {
-		var W = 1000, H = 160, pad = 22, bw = (W - 10) / 24, maxV = 0, nowH = new Date().getHours();
-		for (var i = 0; i < 24; i++) maxV = Math.max(maxV, today[String(i)] || 0, typical[String(i)] || 0);
-		if (!maxV) return '<div class="empty-tbl">No hourly data yet</div>';
+	function hourSvg(avg, typical) {
+		var W = 1000, H = 150, pad = 22, bw = (W - 10) / 24, maxV = 0, nowH = new Date().getHours();
+		for (var i = 0; i < 24; i++) maxV = Math.max(maxV, avg[String(i)] || 0, typical[String(i)] || 0);
+		if (!maxV) return '<div class="empty-tbl">Nothing logged in this range yet</div>';
 		var y = function (v) { return H - pad - v / maxV * (H - pad - 8); };
-		var h = '<svg class="svgchart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Different aircraft per hour">';
+		var h = '<svg class="svgchart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Aircraft per hour of the day">';
 		for (var j = 0; j < 24; j++) {
-			var v = today[String(j)] || 0, x = 5 + j * bw + 2;
-			h += '<rect class="bar" x="' + x.toFixed(1) + '" y="' + y(v).toFixed(1) + '" width="' + (bw - 4).toFixed(1) + '" height="' + (H - pad - y(v)).toFixed(1) + '" rx="2" fill="' + C(1) + '" fill-opacity="' + (j === nowH ? 0.45 : 0.8) + '">' +
-				'<title>' + j + ':00 - ' + j + ':59: ' + v + ' aircraft today, ' + (typical[String(j)] || 0) + ' typical</title></rect>';
+			var v = avg[String(j)], x = 5 + j * bw + 2;
+			if (v == null) continue;
+			h += '<rect class="bar" x="' + x.toFixed(1) + '" y="' + y(v).toFixed(1) + '" width="' + (bw - 4).toFixed(1) + '" height="' + (H - pad - y(v)).toFixed(1) + '" rx="2" fill="' + C(1) + '" fill-opacity="' + (j === nowH ? 0.5 : 0.8) + '">' +
+				'<title>' + j + ':00 - ' + j + ':59: ' + v + ' aircraft on average, ' + (typical[String(j)] || 0) + ' typical</title></rect>';
 		}
 		var pts = [];
 		for (var k = 0; k < 24; k++) if (typical[String(k)] != null) pts.push((5 + k * bw + bw / 2).toFixed(1) + ',' + y(typical[String(k)]).toFixed(1));
 		if (pts.length > 1) h += '<polyline points="' + pts.join(' ') + '" fill="none" stroke="' + cssVar('--muted') + '" stroke-width="1.5" stroke-dasharray="5 4"/>';
 		h += '<line class="grid-l" x1="5" x2="' + (W - 5) + '" y1="' + (H - pad) + '" y2="' + (H - pad) + '"/>';
 		for (var t = 0; t < 24; t += 3) h += '<text x="' + (5 + t * bw + bw / 2).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle">' + (t < 10 ? '0' : '') + t + ':00</text>';
-		h += '</svg><div class="legend-inline"><span><i style="background:' + C(1) + '"></i>Today</span><span><i style="background:none;border-top:2px dashed ' + cssVar('--muted') + ';height:0;border-radius:0"></i>Typical (last 4 weeks)</span></div>';
+		h += '</svg><div class="legend-inline"><span><i style="background:' + C(1) + '"></i>This range</span><span><i style="background:none;border-top:2px dashed ' + cssVar('--muted') + ';height:0;border-radius:0"></i>Last 4 weeks</span></div>';
 		return h;
 	}
 

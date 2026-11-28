@@ -410,6 +410,7 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "graphs1090-ui"
     html_dir = os.path.join(APP_DIR, "html")
     data_dir = "/run/graphs1090-ui"
+    cfg = {}
     types = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css",
              ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml", ".txt": "text/plain"}
 
@@ -419,8 +420,41 @@ class Handler(BaseHTTPRequestHandler):
     def do_HEAD(self):
         self.do_GET(head=True)
 
+    def api_stats(self, query):
+        """Aircraft statistics for a custom range: /api/stats?from=<unix>&to=<unix>"""
+        try:
+            from urllib.parse import parse_qs
+            from aircraft_log import open_reader, range_stats
+            qs = parse_qs(query)
+            t_from, t_to = int(qs["from"][0]), int(qs["to"][0])
+            db = open_reader(self.cfg)
+            if db is None:
+                self.send_error(404)
+                return
+            try:
+                data = range_stats(db, t_from, t_to)
+            finally:
+                db.close()
+            body = json.dumps(data, separators=(",", ":")).encode()
+        except (KeyError, ValueError, IndexError):
+            self.send_error(400)
+            return
+        except Exception as e:
+            log("api stats failed: %s" % e)
+            self.send_error(500)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self, head=False):
-        path = self.path.split("?", 1)[0]
+        path, _, query = self.path.partition("?")
+        if path == "/api/stats":
+            self.api_stats(query)
+            return
         if path == "/" or path == "":
             path = "/index.html"
         if path.startswith("/data/"):
@@ -458,6 +492,7 @@ def start_http(cfg):
     if not port or port == "0":
         return
     Handler.data_dir = data_dir(cfg)
+    Handler.cfg = cfg
     bind = cfg.get("HTTP_BIND", "0.0.0.0")
     try:
         srv = ThreadingHTTPServer((bind, int(port)), Handler)
@@ -489,15 +524,36 @@ def start_aircraft_log(cfg):
         return None
 
 
-def write_stats(cfg, alog):
-    try:
-        data = alog.stats()
-    except Exception as e:
-        log("stats failed: %s" % e)
-        return
+# aircraft statistics for each range in the page's menu: (key, seconds, refresh every)
+STAT_RANGES = [
+    ("1h", 3600, 60), ("2h", 7200, 60), ("6h", 21600, 60), ("12h", 43200, 60), ("24h", 86400, 60),
+    ("48h", 172800, 120), ("7d", 7 * 86400, 300), ("30d", 30 * 86400, 600), ("1y", 365 * 86400, 1800), ("all", 0, 1800),
+]
+
+
+def write_stats(cfg, alog, last):
+    """Write data/acnow.json (aircraft right now) and data/acstats-<range>.json when due."""
+    from aircraft_log import range_stats
     out_dir = data_dir(cfg)
     os.makedirs(out_dir, exist_ok=True)
-    write_atomic(os.path.join(out_dir, "stats.json"), json.dumps(data, separators=(",", ":")))
+    now = time.time()
+    try:
+        write_atomic(os.path.join(out_dir, "acnow.json"),
+                     json.dumps(dict(alog.current(), generated=int(now), source=alog.json_dir), separators=(",", ":")))
+    except Exception as e:
+        log("aircraft now failed: %s" % e)
+    for key, span, every in STAT_RANGES:
+        if now - last.get(key, 0) < every:
+            continue
+        last[key] = now
+        try:
+            # the collector's own connection also sees rows not committed yet
+            data = range_stats(alog.db, now - span if span else 0, now, now)
+            data["range"] = key
+            data["generated"] = int(now)
+            write_atomic(os.path.join(out_dir, "acstats-%s.json" % key), json.dumps(data, separators=(",", ":")))
+        except Exception as e:
+            log("stats %s failed: %s" % (key, e))
 
 
 def daemon():
@@ -506,6 +562,7 @@ def daemon():
     alog = start_aircraft_log(cfg)
     last = {}
     last_poll = last_stats = 0
+    stat_last = {}
     while True:
         now = time.time()
         if alog and now - last_poll >= 10:
@@ -516,7 +573,7 @@ def daemon():
                 log("aircraft log poll failed: %s" % e)
         if alog and now - last_stats >= 60:
             last_stats = now
-            write_stats(cfg, alog)
+            write_stats(cfg, alog, stat_last)
         due = [t[0] for t in TIERS if now - last.get(t[0], 0) >= t[3]]
         if due:
             try:

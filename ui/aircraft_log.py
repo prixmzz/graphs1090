@@ -6,6 +6,10 @@ Everything per aircraft (types, operators, how often an aircraft comes back,
 records, range per direction) comes from the decoder's aircraft.json, which this
 module polls and condenses into a small SQLite database.
 
+Detail is kept per hour for KEEP_HOURLY_DAYS and per day for KEEP_DAYS, so
+statistics can be worked out for any time range: hourly tables for recent
+ranges, daily tables for older ones.
+
 Writes are batched: one commit per minute, so an SD card is not worn down.
 """
 
@@ -30,8 +34,8 @@ AIRCRAFT_CANDIDATES = [
 SESSION_GAP = 1800      # an aircraft unseen for 30 minutes starts a new visit
 STALE = 60              # ignore aircraft not heard for a minute
 SECTOR = 5              # degrees per range sector
-KEEP_DAYS = 400         # daily detail kept this long (all-time totals forever)
-KEEP_HOURLY_DAYS = 35
+KEEP_DAYS = 800         # daily detail
+KEEP_HOURLY_DAYS = 90   # hourly detail
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS aircraft (
@@ -47,10 +51,16 @@ CREATE TABLE IF NOT EXISTS seen_day (
     day TEXT, hex TEXT, first INTEGER, last INTEGER, visits INTEGER DEFAULT 1,
     max_dist REAL, max_alt INTEGER, max_gs REAL, PRIMARY KEY (day, hex)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS seen_hour (
+    hour INTEGER, hex TEXT, visits INTEGER DEFAULT 0,
+    max_dist REAL, max_alt INTEGER, max_gs REAL, PRIMARY KEY (hour, hex)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS flights (day TEXT, flight TEXT, hex TEXT, PRIMARY KEY (day, flight, hex)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS flights_hour (hour INTEGER, flight TEXT, hex TEXT, PRIMARY KEY (hour, flight, hex)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS sectors (day TEXT, sector INTEGER, max_dist REAL, hex TEXT, PRIMARY KEY (day, sector)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS sectors_hour (hour INTEGER, sector INTEGER, max_dist REAL, PRIMARY KEY (hour, sector)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS alt_hist (day TEXT, bucket INTEGER, n INTEGER, PRIMARY KEY (day, bucket)) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS hourly (day TEXT, hour INTEGER, hex TEXT, PRIMARY KEY (day, hour, hex)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS alt_hour (hour INTEGER, bucket INTEGER, n INTEGER, PRIMARY KEY (hour, bucket)) WITHOUT ROWID;
 """
 
 
@@ -86,13 +96,18 @@ def bearing_deg(lat1, lon1, lat2, lon2):
     return (math.degrees(math.atan2(y, x)) + 360) % 360
 
 
+def db_path(cfg):
+    return os.path.join(cfg.get("STATE_DIR") or "/var/lib/graphs1090-ui", "aircraft.db")
+
+
 class AircraftLog:
     def __init__(self, cfg, log):
         self.log = log
         self.cfg = cfg
-        state = cfg.get("STATE_DIR") or "/var/lib/graphs1090-ui"
-        os.makedirs(state, exist_ok=True)
-        self.db = sqlite3.connect(os.path.join(state, "aircraft.db"), isolation_level=None)
+        path = db_path(cfg)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        self.path = path
+        self.db = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA synchronous=NORMAL")
         self.db.executescript(SCHEMA)
@@ -166,7 +181,7 @@ class AircraftLog:
             return
         t = int(now - (seen or 0))
         day = day_of(t)
-        hour = time.localtime(t).tm_hour
+        hour = t - t % 3600
         dist, brg = self._geo(ac)
         alt = num(ac.get("alt_baro"))
         if alt is None:
@@ -183,18 +198,18 @@ class AircraftLog:
         c = self.cache.get(hx)
         if c is None:
             row = db.execute("SELECT last_seen, last_day, max_dist, max_alt, max_gs FROM aircraft WHERE hex=?", (hx,)).fetchone()
-            if row is None:
-                db.execute(
-                    "INSERT INTO aircraft (hex, reg, type, descr, ownop, flags, category, first_seen, last_seen, visits, days,"
-                    " last_day, last_flight, max_dist, max_dist_t, max_alt, max_alt_t, max_gs, max_gs_t)"
-                    " VALUES (?,?,?,?,?,?,?,?,?,1,1,?,?,?,?,?,?,?,?)",
-                    (hx,) + info + (t, t, day, flight, dist, t if dist is not None else None,
-                                    alt, t if alt is not None else None, gs, t if gs is not None else None))
-                self.cache[hx] = [t, day, dist, alt, gs]
-                c = None
-            else:
+            if row is not None:
                 c = self.cache[hx] = list(row)
-        if c is not None:
+        if c is None:
+            new_visit = True
+            db.execute(
+                "INSERT INTO aircraft (hex, reg, type, descr, ownop, flags, category, first_seen, last_seen, visits, days,"
+                " last_day, last_flight, max_dist, max_dist_t, max_alt, max_alt_t, max_gs, max_gs_t)"
+                " VALUES (?,?,?,?,?,?,?,?,?,1,1,?,?,?,?,?,?,?,?)",
+                (hx,) + info + (t, t, day, flight, dist, t if dist is not None else None,
+                                alt, t if alt is not None else None, gs, t if gs is not None else None))
+            self.cache[hx] = [t, day, dist, alt, gs]
+        else:
             new_visit = t - (c[0] or 0) > SESSION_GAP
             new_day = c[1] != day
             sets = ["last_seen=?", "last_day=?", "visits=visits+?", "days=days+?",
@@ -208,22 +223,23 @@ class AircraftLog:
             if gs is not None and (c[4] is None or gs > c[4]):
                 sets.append("max_gs=?, max_gs_t=?"); args += [gs, t]; c[4] = gs
             db.execute("UPDATE aircraft SET " + ", ".join(sets) + " WHERE hex=?", args + [hx])
-            prev_seen = c[0]
             c[0], c[1] = t, day
-        else:
-            prev_seen = None
 
+        nv = int(new_visit)
+        maxes = (" max_dist=MAX(COALESCE(max_dist, -1), COALESCE(excluded.max_dist, -1)),"
+                 " max_alt=MAX(COALESCE(max_alt, -100000), COALESCE(excluded.max_alt, -100000)),"
+                 " max_gs=MAX(COALESCE(max_gs, -1), COALESCE(excluded.max_gs, -1))")
         db.execute(
-            "INSERT INTO seen_day (day, hex, first, last, visits, max_dist, max_alt, max_gs) VALUES (?,?,?,?,1,?,?,?)"
-            " ON CONFLICT(day, hex) DO UPDATE SET last=excluded.last,"
-            " visits=visits + (CASE WHEN excluded.last - last > ? THEN 1 ELSE 0 END),"
-            " max_dist=MAX(COALESCE(max_dist, -1), COALESCE(excluded.max_dist, -1)),"
-            " max_alt=MAX(COALESCE(max_alt, -100000), COALESCE(excluded.max_alt, -100000)),"
-            " max_gs=MAX(COALESCE(max_gs, -1), COALESCE(excluded.max_gs, -1))",
-            (day, hx, t, t, dist, alt, gs, SESSION_GAP))
-        db.execute("INSERT OR IGNORE INTO hourly (day, hour, hex) VALUES (?,?,?)", (day, hour, hx))
+            "INSERT INTO seen_day (day, hex, first, last, visits, max_dist, max_alt, max_gs) VALUES (?,?,?,?,?,?,?,?)"
+            " ON CONFLICT(day, hex) DO UPDATE SET last=excluded.last, visits=visits + excluded.visits," + maxes,
+            (day, hx, t, t, nv, dist, alt, gs))
+        db.execute(
+            "INSERT INTO seen_hour (hour, hex, visits, max_dist, max_alt, max_gs) VALUES (?,?,?,?,?,?)"
+            " ON CONFLICT(hour, hex) DO UPDATE SET visits=visits + excluded.visits," + maxes,
+            (hour, hx, nv, dist, alt, gs))
         if flight:
             db.execute("INSERT OR IGNORE INTO flights (day, flight, hex) VALUES (?,?,?)", (day, flight, hx))
+            db.execute("INSERT OR IGNORE INTO flights_hour (hour, flight, hex) VALUES (?,?,?)", (hour, flight, hx))
         if dist is not None and brg is not None and dist < 1000:
             sector = int(brg // SECTOR) % (360 // SECTOR)
             for d in (day, "all"):
@@ -231,10 +247,14 @@ class AircraftLog:
                     "INSERT INTO sectors (day, sector, max_dist, hex) VALUES (?,?,?,?)"
                     " ON CONFLICT(day, sector) DO UPDATE SET max_dist=excluded.max_dist, hex=excluded.hex"
                     " WHERE excluded.max_dist > max_dist", (d, sector, dist, hx))
+            db.execute(
+                "INSERT INTO sectors_hour (hour, sector, max_dist) VALUES (?,?,?)"
+                " ON CONFLICT(hour, sector) DO UPDATE SET max_dist=excluded.max_dist WHERE excluded.max_dist > max_dist",
+                (hour, sector, dist))
         if alt is not None:
             bucket = max(0, min(50, alt // 1000))
-            db.execute("INSERT INTO alt_hist (day, bucket, n) VALUES (?,?,1)"
-                       " ON CONFLICT(day, bucket) DO UPDATE SET n=n+1", (day, bucket))
+            db.execute("INSERT INTO alt_hist (day, bucket, n) VALUES (?,?,1) ON CONFLICT(day, bucket) DO UPDATE SET n=n+1", (day, bucket))
+            db.execute("INSERT INTO alt_hour (hour, bucket, n) VALUES (?,?,1) ON CONFLICT(hour, bucket) DO UPDATE SET n=n+1", (hour, bucket))
 
     def commit(self):
         try:
@@ -249,98 +269,24 @@ class AircraftLog:
     def prune(self):
         self.last_prune = time.time()
         old = day_of(time.time() - KEEP_DAYS * 86400)
-        old_h = day_of(time.time() - KEEP_HOURLY_DAYS * 86400)
+        old_h = int(time.time() - KEEP_HOURLY_DAYS * 86400)
         db = self.db
-        db.execute("DELETE FROM seen_day WHERE day < ?", (old,))
-        db.execute("DELETE FROM flights WHERE day < ?", (old,))
-        db.execute("DELETE FROM alt_hist WHERE day < ?", (old,))
+        for table in ("seen_day", "flights", "alt_hist"):
+            db.execute("DELETE FROM %s WHERE day < ?" % table, (old,))
         db.execute("DELETE FROM sectors WHERE day <> 'all' AND day < ?", (old,))
-        db.execute("DELETE FROM hourly WHERE day < ?", (old_h,))
-        # forget the cache now and then so it cannot grow forever
+        for table in ("seen_hour", "flights_hour", "sectors_hour", "alt_hour"):
+            db.execute("DELETE FROM %s WHERE hour < ?" % table, (old_h,))
+        db.execute("DROP TABLE IF EXISTS hourly")  # replaced by seen_hour
         if len(self.cache) > 20000:
             self.cache.clear()
 
-    # ---------------------------------------------------------- statistics
+    # ---------------------------------------------------------- right now
 
-    def stats(self):
-        db = self.db
-        now = time.time()
-        today = day_of(now)
-        windows = {
-            "today": (today, int(time.mktime(time.strptime(today, "%Y-%m-%d")))),
-            "7d": (day_of(now - 6 * 86400), int(now - 7 * 86400)),
-            "30d": (day_of(now - 29 * 86400), int(now - 30 * 86400)),
-            "all": ("0000-00-00", 0),
-        }
-        out = {"generated": int(now), "source": self.json_dir, "receiver": bool(self.receiver), "windows": {}}
-
-        def q(sql, args=()):
-            return db.execute(sql, args).fetchall()
-
-        def ac_row(r):
-            return {"hex": r[0], "reg": r[1], "type": r[2], "desc": r[3], "flight": r[4]}
-
-        for name, (cut_day, cut_t) in windows.items():
-            w = {}
-            if name == "all":
-                w["unique"] = q("SELECT COUNT(*) FROM aircraft")[0][0]
-                w["new"] = w["unique"]
-            else:
-                w["unique"] = q("SELECT COUNT(DISTINCT hex) FROM seen_day WHERE day >= ?", (cut_day,))[0][0]
-                w["new"] = q("SELECT COUNT(*) FROM aircraft WHERE first_seen >= ?", (cut_t,))[0][0]
-            w["types_count"] = q("SELECT COUNT(DISTINCT a.type) FROM seen_day s JOIN aircraft a USING(hex) WHERE s.day >= ? AND a.type IS NOT NULL AND a.type <> ''", (cut_day,))[0][0]
-            w["visits"] = q("SELECT COALESCE(SUM(visits),0) FROM seen_day WHERE day >= ?", (cut_day,))[0][0]
-            w["flights"] = q("SELECT COUNT(DISTINCT flight) FROM flights WHERE day >= ?", (cut_day,))[0][0]
-            w["military"] = q("SELECT COUNT(DISTINCT s.hex) FROM seen_day s JOIN aircraft a USING(hex) WHERE s.day >= ? AND (a.flags & 1)", (cut_day,))[0][0]
-            w["types"] = [{"type": r[0], "desc": r[1], "n": r[2]} for r in q(
-                "SELECT a.type, MAX(a.descr), COUNT(DISTINCT s.hex) n FROM seen_day s JOIN aircraft a USING(hex)"
-                " WHERE s.day >= ? AND a.type IS NOT NULL AND a.type <> '' GROUP BY a.type ORDER BY n DESC LIMIT 15", (cut_day,))]
-            w["operators"] = [{"op": r[0], "n": r[1], "flights": r[2]} for r in q(
-                "SELECT substr(flight,1,3) op, COUNT(DISTINCT hex) n, COUNT(DISTINCT flight) f FROM flights"
-                " WHERE day >= ? AND flight GLOB '[A-Z][A-Z][A-Z][0-9]*' GROUP BY op ORDER BY n DESC LIMIT 15", (cut_day,))]
-            w["regulars"] = [dict(ac_row(r), days=r[5], visits=r[6]) for r in q(
-                "SELECT s.hex, a.reg, a.type, a.descr, a.last_flight, COUNT(*) d, SUM(s.visits) v FROM seen_day s JOIN aircraft a USING(hex)"
-                " WHERE s.day >= ? GROUP BY s.hex ORDER BY v DESC, d DESC LIMIT 15", (cut_day,))]
-            for key, col in (("furthest", "max_dist"), ("highest", "max_alt"), ("fastest", "max_gs")):
-                w[key] = [dict(ac_row(r), value=r[5]) for r in q(
-                    "SELECT s.hex, a.reg, a.type, a.descr, a.last_flight, MAX(s.%s) m FROM seen_day s JOIN aircraft a USING(hex)"
-                    " WHERE s.day >= ? AND s.%s > 0 GROUP BY s.hex ORDER BY m DESC LIMIT 10" % (col, col), (cut_day,))]
-            w["newest"] = [dict(ac_row(r), first=r[5]) for r in q(
-                "SELECT hex, reg, type, descr, last_flight, first_seen FROM aircraft WHERE first_seen >= ? ORDER BY first_seen DESC LIMIT 10", (cut_t,))]
-            w["rare"] = [dict(ac_row(r), last=r[5]) for r in q(
-                "SELECT hex, reg, type, descr, last_flight, last_seen FROM aircraft WHERE last_seen >= ? AND type IN"
-                " (SELECT type FROM aircraft WHERE type IS NOT NULL AND type <> '' GROUP BY type HAVING COUNT(*) = 1)"
-                " ORDER BY last_seen DESC LIMIT 10", (cut_t,))]
-            w["military_list"] = [dict(ac_row(r), last=r[5]) for r in q(
-                "SELECT hex, reg, type, descr, last_flight, last_seen FROM aircraft WHERE last_seen >= ? AND (flags & 1)"
-                " ORDER BY last_seen DESC LIMIT 10", (cut_t,))]
-            sec_day = "all" if name == "all" else None
-            if sec_day:
-                rows = q("SELECT sector, max_dist FROM sectors WHERE day = 'all'")
-            else:
-                rows = q("SELECT sector, MAX(max_dist) FROM sectors WHERE day <> 'all' AND day >= ? GROUP BY sector", (cut_day,))
-            w["sectors"] = {str(r[0]): round(r[1], 1) for r in rows}
-            w["altitudes"] = {str(r[0]): r[1] for r in q(
-                "SELECT bucket, SUM(n) FROM alt_hist WHERE day >= ? GROUP BY bucket", (cut_day,))}
-            out["windows"][name] = w
-
-        out["daily"] = [{"day": r[0], "unique": r[1]} for r in q(
-            "SELECT day, COUNT(*) FROM seen_day WHERE day >= ? GROUP BY day ORDER BY day", (day_of(now - 89 * 86400),))]
-        new_by_day = dict(q("SELECT date(first_seen, 'unixepoch', 'localtime') d, COUNT(*) FROM aircraft WHERE first_seen >= ? GROUP BY d",
-                            (int(now - 90 * 86400),)))
-        for d in out["daily"]:
-            d["new"] = new_by_day.get(d["day"], 0)
-        out["hourly_today"] = {str(r[0]): r[1] for r in q("SELECT hour, COUNT(*) FROM hourly WHERE day = ? GROUP BY hour", (today,))}
-        out["hourly_typical"] = {str(r[0]): round(r[1], 1) for r in q(
-            "SELECT hour, COUNT(*) * 1.0 / COUNT(DISTINCT day) FROM hourly WHERE day < ? AND day >= ? GROUP BY hour",
-            (today, day_of(now - 28 * 86400)))}
-        first = q("SELECT MIN(first_seen) FROM aircraft")[0][0]
-        out["since"] = first
-
-        # right now, from the latest aircraft.json
+    def current(self):
         cur = []
-        if self.snapshot:
-            for ac in self.snapshot["aircraft"]:
+        snap = self.snapshot
+        if snap:
+            for ac in snap["aircraft"]:
                 if (num(ac.get("seen")) or 0) > STALE:
                     continue
                 dist, brg = self._geo(ac)
@@ -353,6 +299,116 @@ class AircraftLog:
                     "mil": bool((num(ac.get("dbFlags")) or 0) & 1), "squawk": ac.get("squawk"),
                 })
         cur.sort(key=lambda a: -(a["dist"] or -1))
-        out["now"] = {"count": len(cur), "with_pos": sum(1 for a in cur if a["dist"] is not None),
-                      "military": sum(1 for a in cur if a["mil"]), "list": cur[:25]}
-        return out
+        return {"count": len(cur), "with_pos": sum(1 for a in cur if a["dist"] is not None),
+                "military": sum(1 for a in cur if a["mil"]), "list": cur[:25]}
+
+
+# ---------------------------------------------------------------- statistics for a time range
+#
+# Runs on its own read-only connection, so the web server can answer custom
+# ranges while the collector keeps writing.
+
+def open_reader(cfg):
+    path = db_path(cfg)
+    if not os.path.isfile(path):
+        return None
+    db = sqlite3.connect("file:%s?mode=ro" % path.replace("\\", "/"), uri=True, check_same_thread=False)
+    db.execute("PRAGMA query_only=1")
+    return db
+
+
+def range_stats(db, t_from, t_to, now=None):
+    now = now or time.time()
+    t_to = min(t_to, now)
+    t_from = max(0, min(t_from, t_to - 60))
+    hourly = t_from >= now - (KEEP_HOURLY_DAYS - 1) * 86400
+
+    def q(sql, args=()):
+        return db.execute(sql, args).fetchall()
+
+    def ac_row(r):
+        return {"hex": r[0], "reg": r[1], "type": r[2], "desc": r[3], "flight": r[4]}
+
+    if hourly:
+        h0, h1 = int(t_from - t_from % 3600), int(t_to)
+        seen, fl, w, wa = "seen_hour", "flights_hour", "hour >= ? AND hour <= ?", (h0, h1)
+    else:
+        seen, fl, w, wa = "seen_day", "flights", "day >= ? AND day <= ?", (day_of(t_from), day_of(t_to))
+    sw = "s." + w.replace(" AND ", " AND s.")
+
+    out = {"from": int(t_from), "to": int(t_to), "detail": "hour" if hourly else "day"}
+    out["unique"] = q("SELECT COUNT(DISTINCT hex) FROM %s WHERE %s" % (seen, w), wa)[0][0]
+    out["new"] = q("SELECT COUNT(*) FROM aircraft WHERE first_seen >= ? AND first_seen <= ?", (int(t_from), int(t_to)))[0][0]
+    out["visits"] = q("SELECT COALESCE(SUM(visits),0) FROM %s WHERE %s" % (seen, w), wa)[0][0]
+    out["flights"] = q("SELECT COUNT(DISTINCT flight) FROM %s WHERE %s" % (fl, w), wa)[0][0]
+    out["types_count"] = q("SELECT COUNT(DISTINCT a.type) FROM %s s JOIN aircraft a USING(hex) WHERE %s AND a.type IS NOT NULL AND a.type <> ''" % (seen, sw), wa)[0][0]
+    out["military"] = q("SELECT COUNT(DISTINCT s.hex) FROM %s s JOIN aircraft a USING(hex) WHERE %s AND (a.flags & 1)" % (seen, sw), wa)[0][0]
+    out["types"] = [{"type": r[0], "desc": r[1], "n": r[2]} for r in q(
+        "SELECT a.type, MAX(a.descr), COUNT(DISTINCT s.hex) n FROM %s s JOIN aircraft a USING(hex)"
+        " WHERE %s AND a.type IS NOT NULL AND a.type <> '' GROUP BY a.type ORDER BY n DESC LIMIT 15" % (seen, sw), wa)]
+    out["operators"] = [{"op": r[0], "n": r[1], "flights": r[2]} for r in q(
+        "SELECT substr(flight,1,3) op, COUNT(DISTINCT hex) n, COUNT(DISTINCT flight) f FROM %s"
+        " WHERE %s AND flight GLOB '[A-Z][A-Z][A-Z][0-9]*' GROUP BY op ORDER BY n DESC LIMIT 15" % (fl, w), wa)]
+    days_expr = "COUNT(DISTINCT date(s.hour, 'unixepoch', 'localtime'))" if hourly else "COUNT(*)"
+    out["regulars"] = [dict(ac_row(r), days=r[5], visits=r[6]) for r in q(
+        "SELECT s.hex, a.reg, a.type, a.descr, a.last_flight, %s d, SUM(s.visits) v FROM %s s JOIN aircraft a USING(hex)"
+        " WHERE %s GROUP BY s.hex ORDER BY v DESC, d DESC LIMIT 15" % (days_expr, seen, sw), wa)]
+    for key, col in (("furthest", "max_dist"), ("highest", "max_alt"), ("fastest", "max_gs")):
+        out[key] = [dict(ac_row(r), value=r[5]) for r in q(
+            "SELECT s.hex, a.reg, a.type, a.descr, a.last_flight, MAX(s.%s) m FROM %s s JOIN aircraft a USING(hex)"
+            " WHERE %s AND s.%s > 0 GROUP BY s.hex ORDER BY m DESC LIMIT 10" % (col, seen, sw, col), wa)]
+    out["newest"] = [dict(ac_row(r), first=r[5]) for r in q(
+        "SELECT hex, reg, type, descr, last_flight, first_seen FROM aircraft WHERE first_seen >= ? AND first_seen <= ?"
+        " ORDER BY first_seen DESC LIMIT 10", (int(t_from), int(t_to)))]
+    out["rare"] = [dict(ac_row(r), last=r[5]) for r in q(
+        "SELECT a.hex, a.reg, a.type, a.descr, a.last_flight, a.last_seen FROM aircraft a"
+        " WHERE a.hex IN (SELECT DISTINCT hex FROM %s WHERE %s) AND a.type IN"
+        " (SELECT type FROM aircraft WHERE type IS NOT NULL AND type <> '' GROUP BY type HAVING COUNT(*) = 1)"
+        " ORDER BY a.last_seen DESC LIMIT 10" % (seen, w), wa)]
+    out["military_list"] = [dict(ac_row(r), last=r[5]) for r in q(
+        "SELECT a.hex, a.reg, a.type, a.descr, a.last_flight, a.last_seen FROM aircraft a"
+        " WHERE (a.flags & 1) AND a.hex IN (SELECT DISTINCT hex FROM %s WHERE %s) ORDER BY a.last_seen DESC LIMIT 10" % (seen, w), wa)]
+
+    if hourly:
+        rows = q("SELECT sector, MAX(max_dist) FROM sectors_hour WHERE %s GROUP BY sector" % w, wa)
+        alts = q("SELECT bucket, SUM(n) FROM alt_hour WHERE %s GROUP BY bucket" % w, wa)
+    else:
+        rows = q("SELECT sector, MAX(max_dist) FROM sectors WHERE day <> 'all' AND %s GROUP BY sector" % w, wa)
+        alts = q("SELECT bucket, SUM(n) FROM alt_hist WHERE %s GROUP BY bucket" % w, wa)
+    out["sectors"] = {str(r[0]): round(r[1], 1) for r in rows}
+    out["sectors_all"] = {str(r[0]): round(r[1], 1) for r in q("SELECT sector, max_dist FROM sectors WHERE day = 'all'")}
+    out["altitudes"] = {str(r[0]): r[1] for r in alts}
+
+    # aircraft over time, in bins that suit the range
+    span = t_to - t_from
+    if hourly and span <= 3 * 86400:
+        unit, size = "hour", 3600
+        bins = q("SELECT hour, COUNT(DISTINCT hex) FROM seen_hour WHERE %s GROUP BY hour ORDER BY hour" % w, wa)
+        new = dict(q("SELECT first_seen - first_seen % 3600, COUNT(*) FROM aircraft WHERE first_seen >= ? AND first_seen <= ? GROUP BY 1",
+                     (int(t_from), int(t_to))))
+        out["series"] = {"unit": unit, "bins": [{"t": r[0], "unique": r[1], "new": new.get(r[0], 0)} for r in bins]}
+    else:
+        week = span > 120 * 86400
+        key = "strftime('%Y-%W', day)" if week else "day"
+        bins = q("SELECT %s k, MIN(day), COUNT(DISTINCT hex) FROM seen_day WHERE day >= ? AND day <= ? GROUP BY k ORDER BY k" % key,
+                 (day_of(t_from), day_of(t_to)))
+        nkey = "strftime('%Y-%W', first_seen, 'unixepoch', 'localtime')" if week else "date(first_seen, 'unixepoch', 'localtime')"
+        new = dict(q("SELECT %s, COUNT(*) FROM aircraft WHERE first_seen >= ? AND first_seen <= ? GROUP BY 1" % nkey, (int(t_from), int(t_to))))
+        out["series"] = {"unit": "week" if week else "day",
+                         "bins": [{"day": r[1], "unique": r[2], "new": new.get(r[0], 0)} for r in bins]}
+
+    # time of day: average different aircraft per hour of day in the range, against the last 4 weeks
+    if hourly:
+        def by_hour(a, b):
+            rows = q("SELECT hour, COUNT(DISTINCT hex) FROM seen_hour WHERE hour >= ? AND hour <= ? GROUP BY hour", (a, b))
+            tot, cnt = [0.0] * 24, [0] * 24
+            for h, n in rows:
+                lh = time.localtime(h).tm_hour
+                tot[lh] += n
+                cnt[lh] += 1
+            return {str(i): round(tot[i] / cnt[i], 1) for i in range(24) if cnt[i]}
+        out["by_hour"] = by_hour(int(t_from - t_from % 3600), int(t_to))
+        out["by_hour_typical"] = by_hour(int(now - 28 * 86400), int(now))
+    out["since"] = q("SELECT MIN(first_seen) FROM aircraft")[0][0]
+    out["logged"] = q("SELECT COUNT(*) FROM aircraft")[0][0]
+    return out

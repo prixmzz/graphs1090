@@ -48,6 +48,9 @@ For the Aircraft tab it also reads the decoder's `aircraft.json` every 10 second
 and keeps a small log in `/var/lib/graphs1090-ui/aircraft.db` (one write a minute).
 Aircraft types and registrations need readsb with an aircraft database
 (`--db-file`), which ultrafeeder and adsb.im images use.
+Aircraft statistics follow the time range menu. Preset ranges are worked out every
+minute or so; custom ranges are calculated on request by the built-in web server
+(port 8542). Hourly detail is kept for 90 days, daily detail for about two years.
 
 The same service runs a small built-in web server on port 8542, so no web
 server setup is needed. Set `HTTP_PORT=0` to turn it off.

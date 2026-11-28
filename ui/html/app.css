@@ -683,3 +683,10 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 @media (max-width: 640px) {
 	.range-btn .range-title { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
 }
+
+/* aircraft page: masonry columns so short and tall cards pack without holes */
+.ac-grid { display: block; columns: 3 380px; column-gap: 12px; }
+.ac-grid > .card { break-inside: avoid; margin-bottom: 12px; }
+.ac-grid > .card.wide { column-span: all; }
+.ac-head:empty { display: none; }
+#ac-tiles { margin-bottom: 12px; }
