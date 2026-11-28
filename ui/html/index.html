@@ -10,11 +10,10 @@
 	<link rel="stylesheet" href="vendor/uPlot.min.css">
 	<link rel="stylesheet" href="app.css">
 	<script>
-		// apply the saved theme before first paint
+		// apply the saved theme before first paint (dark is the default)
 		(function () {
 			try {
-				var t = localStorage.getItem('g1090ui-theme');
-				if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+				if (localStorage.getItem('g1090ui-theme') === 'light') document.documentElement.setAttribute('data-theme', 'light');
 			} catch (e) {}
 		})();
 	</script>
@@ -23,54 +22,60 @@
 	<header class="hdr">
 		<div class="hdr-in">
 			<div class="brand">
-				<svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
-					<rect x="1" y="1" width="30" height="30" rx="8" fill="currentColor" opacity=".14"/>
-					<path d="M7 21.5l5-6 4.5 3.5L25 9.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-				</svg>
-				<div class="brand-txt">
-					<div class="brand-name" id="page-header">Performance Graphs</div>
-					<div class="status" id="status"><span class="dot" id="status-dot"></span><span id="status-text">Connecting…</span></div>
-				</div>
+				<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+				<span class="brand-name" id="page-header">Performance graphs</span>
 			</div>
 
 			<div class="range" role="group" aria-label="Time range">
-				<button class="nav-btn" id="btn-prev" title="Earlier" aria-label="Show earlier">
-					<svg viewBox="0 0 24 24"><path d="M14.5 6l-6 6 6 6"/></svg>
+				<button class="icon-btn" id="btn-prev" title="Earlier" aria-label="Show earlier">
+					<svg class="i" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
 				</button>
-				<button class="range-btn" id="btn-range" aria-haspopup="dialog" aria-expanded="false">
-					<svg class="cal" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
-					<span class="range-txt">
-						<span class="range-title" id="range-title">Last 24 hours</span>
-						<span class="range-sub" id="range-sub">&nbsp;</span>
-					</span>
-					<svg class="chev" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg>
+				<button class="range-btn" id="btn-range" aria-haspopup="dialog" aria-expanded="false" title="Choose time range">
+					<svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+					<span class="range-title" id="range-title">Last 24 hours</span>
+					<span class="range-res" id="range-res"></span>
+					<svg class="i chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
 				</button>
-				<button class="nav-btn" id="btn-next" title="Later" aria-label="Show later">
-					<svg viewBox="0 0 24 24"><path d="M9.5 6l6 6-6 6"/></svg>
+				<button class="icon-btn" id="btn-next" title="Later" aria-label="Show later">
+					<svg class="i" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
 				</button>
-				<button class="live-btn" id="btn-live" title="Follow the latest data">Live</button>
 			</div>
 
-			<div class="hdr-actions">
-				<a class="ghost-btn" id="classic-link" href="/graphs1090/" title="The original graphs1090 page">Classic</a>
-				<button class="icon-btn" id="btn-settings" title="View options" aria-label="View options" aria-haspopup="dialog" aria-expanded="false">
-					<svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
-				</button>
-			</div>
+			<button class="status" id="status" title="Jump back to the latest data" aria-live="polite">
+				<span class="dot ring"></span><span id="status-word">Loading</span><span class="t" id="status-age"></span>
+			</button>
+			<button class="icon-btn" id="btn-theme" title="Switch theme" aria-label="Switch theme">
+				<svg class="i" viewBox="0 0 24 24" id="theme-icon"></svg>
+			</button>
+			<button class="icon-btn" id="btn-settings" title="View options" aria-label="View options" aria-haspopup="dialog" aria-expanded="false">
+				<svg class="i" viewBox="0 0 24 24"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></svg>
+			</button>
 		</div>
 	</header>
 
 	<main id="main">
-		<div id="notice" class="notice" hidden></div>
-		<section class="kpis" id="kpis" aria-label="Summary"></section>
+		<div class="banner" id="banner" role="status" hidden></div>
+		<div class="loading" id="loading">Loading graphs...</div>
+		<section class="tiles" id="tiles" aria-label="Summary"></section>
 		<nav class="toc" id="toc" aria-label="Sections"></nav>
 		<div id="sections"></div>
-		<footer class="foot" id="foot"></footer>
 	</main>
+	<footer class="foot" id="foot"></footer>
 
-	<div class="pop" id="range-pop" role="dialog" aria-label="Choose time range" hidden></div>
+	<div class="pop" id="range-pop" role="dialog" aria-label="Time range" hidden></div>
 	<div class="pop" id="settings-pop" role="dialog" aria-label="View options" hidden></div>
-	<div class="pop info-pop" id="info-pop" role="dialog" hidden></div>
+	<div class="drawer-bd" id="drawer-bd" hidden></div>
+	<aside class="drawer" id="drawer" role="dialog" aria-labelledby="drawer-title" hidden>
+		<div class="drawer-head">
+			<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+			<h3 id="drawer-title"></h3>
+			<button class="icon-btn ghost" id="drawer-close" title="Close" aria-label="Close">
+				<svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
+			</button>
+		</div>
+		<div class="drawer-body" id="drawer-body"></div>
+		<div class="drawer-foot" id="drawer-foot"></div>
+	</aside>
 	<div class="tooltip" id="tooltip" hidden></div>
 
 	<script src="vendor/uPlot.iife.min.js"></script>

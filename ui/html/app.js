@@ -10,18 +10,17 @@
 
 	var DATA_URL = 'data/';
 	var DAY = 86400;
+	var STALE_AFTER = 300; // the 1-minute data is exported every 2 minutes
 
 	var PRESET_GROUPS = [
 		['Recent', [['1h', 'Last hour'], ['3h', 'Last 3 hours'], ['6h', 'Last 6 hours'], ['12h', 'Last 12 hours'], ['24h', 'Last 24 hours'], ['48h', 'Last 48 hours']]],
-		['Days & weeks', [['7d', 'Last 7 days'], ['14d', 'Last 14 days'], ['30d', 'Last 30 days'], ['90d', 'Last 90 days']]],
+		['Days', [['7d', 'Last 7 days'], ['14d', 'Last 14 days'], ['30d', 'Last 30 days'], ['90d', 'Last 90 days']]],
 		['Long term', [['6mo', 'Last 6 months'], ['1y', 'Last year'], ['2y', 'Last 2 years'], ['3y', 'Last 3 years'], ['5y', 'Last 5 years'], ['all', 'All time']]],
 	];
 	var LEGACY = { '180d': '6mo', '365d': '1y', '730d': '2y', '1095d': '3y', '1825d': '5y', '3650d': '10y' };
 
 	var settings = {
-		theme: load('g1090ui-theme', 'system', true),
-		smooth: load('g1090ui-smooth', 'light'),
-		oneCol: load('g1090ui-onecol', false),
+		smooth: load('g1090ui-smooth2', 'off'),
 		showAdv: load('g1090ui-adv', false),
 		overlay: load('g1090ui-overlay', true),
 	};
@@ -35,21 +34,52 @@
 		charts: {},
 		vis: load('g1090ui-vis', {}),
 		collapsed: load('g1090ui-collapsed', {}),
-		tier: null,
 		step: 60,
+		offline: false,
 	};
+
+	// ------------------------------------------------------------ icons (Lucide, ISC licence)
+
+	var ICONS = {
+		activity: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+		plane: '<path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/>',
+		crosshair: '<circle cx="12" cy="12" r="10"/><path d="M22 12h-4M6 12H2M12 6V2M12 22v-4"/>',
+		signal: '<path d="M2 20h.01M7 20v-4M12 20v-8M17 20V8M22 4v16"/>',
+		pin: '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>',
+		thermometer: '<path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/>',
+		route: '<circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/>',
+		gauge: '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
+		trending: '<path d="M22 7 13.5 15.5 8.5 10.5 2 17"/><path d="M16 7h6v6"/>',
+		radio: '<path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5M19.1 4.9C23 8.8 23 15.1 19.1 19.1"/>',
+		cpu: '<rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2"/>',
+		layers: '<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65M22 12.65l-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
+		memory: '<path d="M6 19v-3M10 19v-3M14 19v-3M18 19v-3M8 11V9M16 11V9M12 11V9M2 15h20"/><path d="M2 7a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v1.1a2 2 0 0 0 0 3.84V17a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5.06a2 2 0 0 0 0-3.84Z"/>',
+		drive: '<path d="M22 12H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><path d="M6 16h.01M10 16h.01"/>',
+		updown: '<path d="m3 16 4 4 4-4M7 20V4M21 8l-4-4-4 4M17 4v16"/>',
+		network: '<rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3M12 12V8"/>',
+		info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
+		download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>',
+		maximize: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
+		sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m-7.07-14.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
+		moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+		alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/>',
+		waves: '<path d="M2 6c.6.5 1.2 1 2.5 1C7 7 7 5 9.5 5c2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1M2 12c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1M2 18c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/>',
+		server: '<rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><path d="M6 6h.01M6 18h.01"/>',
+	};
+	function icon(name, cls) {
+		return '<svg class="i' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[name] || '') + '</svg>';
+	}
 
 	// ------------------------------------------------------------ utils
 
-	function load(key, dflt, raw) {
+	function load(key, dflt) {
 		try {
 			var v = localStorage.getItem(key);
-			if (v == null) return dflt;
-			return raw ? v : JSON.parse(v);
+			return v == null ? dflt : JSON.parse(v);
 		} catch (e) { return dflt; }
 	}
-	function save(key, v, raw) {
-		try { localStorage.setItem(key, raw ? v : JSON.stringify(v)); } catch (e) {}
+	function save(key, v) {
+		try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) {}
 	}
 	function $(id) { return document.getElementById(id); }
 	function el(tag, cls, html) {
@@ -64,6 +94,7 @@
 		});
 	}
 	function now() { return Math.floor(Date.now() / 1000); }
+	function each(list, f) { Array.prototype.forEach.call(list, f); }
 
 	function parseDuration(s) {
 		if (!s) return null;
@@ -79,7 +110,7 @@
 			for (var i = 0; i < list.length; i++) if (list[i][0] === key) return list[i][1];
 		}
 		var s = parseDuration(key);
-		return s ? 'Last ' + fmtSpan(s) : key;
+		return s ? 'Last ' + fmtDur(s) : key;
 	}
 
 	function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
@@ -94,23 +125,23 @@
 		return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')';
 	}
 	function tint(hex, amount) {
-		var a = hexToRgb(hex), b = hexToRgb(cssVar('--surface'));
+		var a = hexToRgb(hex), b = hexToRgb(cssVar('--panel'));
 		return 'rgb(' + a.map(function (v, i) { return Math.round(v * amount + b[i] * (1 - amount)); }).join(',') + ')';
 	}
 
-	// ---- formatting
+	// ---- formatting ("-" for anything missing)
 
 	function fmtNum(v, dp) {
-		if (v == null || !isFinite(v)) return '–';
+		if (v == null || !isFinite(v)) return '-';
 		var a = Math.abs(v);
 		if (dp == null) dp = a >= 100 ? 0 : a >= 10 ? 1 : 2;
 		if (a >= 1e6) return (v / 1e6).toFixed(a >= 1e7 ? 1 : 2) + 'M';
 		if (a >= 1e4) return (v / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k';
-		if (a >= 1000 && dp === 0) return Math.round(v).toLocaleString();
+		if (a >= 1000 && dp === 0) return Math.round(v).toLocaleString('en-US');
 		return v.toFixed(dp);
 	}
 	function fmtBytes(v, dp) {
-		if (v == null || !isFinite(v)) return '–';
+		if (v == null || !isFinite(v)) return '-';
 		var u = ['B', 'KB', 'MB', 'GB', 'TB'], i = 0, a = Math.abs(v);
 		while (a >= 1024 && i < u.length - 1) { a /= 1024; v /= 1024; i++; }
 		return v.toFixed(dp != null ? dp : (a >= 100 || i === 0 ? 0 : 1)) + ' ' + u[i];
@@ -121,13 +152,21 @@
 	}
 	function fmtTime(t, opts) {
 		opts = opts || {};
-		var d = new Date(t * 1000);
 		var o = { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' };
 		if (opts.year) o.year = 'numeric';
 		if (opts.dateOnly) { delete o.hour; delete o.minute; }
-		return d.toLocaleString(undefined, o);
+		return new Date(t * 1000).toLocaleString(undefined, o);
 	}
-	function fmtSpan(s) {
+	function fmtClock(t) { return new Date(t * 1000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }); }
+	// compact duration: 42s, 3m 10s, 1h 32m, 6d 4h
+	function fmtAge(s) {
+		s = Math.max(0, Math.round(s));
+		if (s < 60) return s + 's';
+		if (s < 3600) return Math.floor(s / 60) + 'm ' + (s % 60) + 's';
+		if (s < DAY) return Math.floor(s / 3600) + 'h ' + Math.floor((s % 3600) / 60) + 'm';
+		return Math.floor(s / DAY) + 'd ' + Math.floor((s % DAY) / 3600) + 'h';
+	}
+	function fmtDur(s) {
 		if (s < 2 * 3600) return Math.round(s / 60) + ' minutes';
 		if (s < 3 * DAY) return +(s / 3600).toFixed(1) + ' hours';
 		if (s < 120 * DAY) return +(s / DAY).toFixed(1) + ' days';
@@ -135,17 +174,10 @@
 		return +(s / (365 * DAY)).toFixed(1) + ' years';
 	}
 	function fmtStep(s) {
-		if (s < 120) return '1-min';
-		if (s < 3600) return Math.round(s / 60) + '-min';
-		if (s < 2 * DAY) return '~' + +(s / 3600).toFixed(s < 36000 ? 1 : 0) + 'h';
-		return '~' + Math.round(s / DAY) + '-day';
-	}
-	function fmtAgo(t) {
-		var s = now() - t;
-		if (s < 45) return 'just now';
-		if (s < 5400) return Math.round(s / 60) + ' min ago';
-		if (s < 2 * DAY) return Math.round(s / 3600) + ' h ago';
-		return Math.round(s / DAY) + ' days ago';
+		if (s < 120) return '1 min';
+		if (s < 3600) return Math.round(s / 60) + ' min';
+		if (s < 2 * DAY) return '~' + +(s / 3600).toFixed(s < 36000 ? 1 : 0) + ' h';
+		return '~' + Math.round(s / DAY) + ' days';
 	}
 
 	// ---- array math (null = no data, like rrdtool UNKN)
@@ -154,9 +186,7 @@
 		var n = 0;
 		arrs.forEach(function (a) { if (a && a.length > n) n = a.length; });
 		var out = new Array(n);
-		for (var i = 0; i < n; i++) {
-			out[i] = f.apply(null, arrs.map(function (a) { return a ? a[i] : null; }));
-		}
+		for (var i = 0; i < n; i++) out[i] = f.apply(null, arrs.map(function (a) { return a ? a[i] : null; }));
 		return out;
 	}
 	function map(a, f) { return a ? a.map(function (v) { return v == null ? null : f(v); }) : null; }
@@ -191,7 +221,6 @@
 		}
 		return out;
 	}
-	// centred moving average over the non-null values, for display smoothing
 	function smoothArr(a, half) {
 		if (!a || half < 1) return a;
 		var n = a.length, ps = new Float64Array(n + 1), pc = new Uint32Array(n + 1);
@@ -218,7 +247,22 @@
 		}
 		return { avg: n ? s / n : null, max: mx, min: mn, last: last, sum: s, n: n };
 	}
+	function p95(a) {
+		if (!a) return null;
+		var v = a.filter(function (x) { return x != null; }).sort(function (x, y) { return x - y; });
+		return v.length ? v[Math.floor(0.95 * (v.length - 1))] : null;
+	}
 	function any(a) { return !!a && a.some(function (v) { return v != null; }); }
+
+	// stat line under a chart: avg · p95 · peak · low, plus extras
+	function sline(a, f, unit, extra) {
+		var s = stats(a);
+		return {
+			items: [['avg', f(s.avg)], ['p95', f(p95(a))], ['peak', f(s.max)], ['low', f(s.min)]].concat(extra || []),
+			unit: unit || '',
+			now: f(s.last),
+		};
+	}
 
 	// ------------------------------------------------------------ data
 
@@ -232,9 +276,9 @@
 		return ((state.manifest && state.manifest.tiers) || []).filter(function (t) { return t.updated > 0; })
 			.sort(function (a, b) { return a.step - b.step; });
 	}
-	function pickTier(from) {
-		var tiers = tiersFinestFirst(), age = now() - from;
-		for (var i = 0; i < tiers.length; i++) if (tiers[i].span * 1.01 >= age) return tiers[i];
+	function tierFor(seconds) {
+		var tiers = tiersFinestFirst();
+		for (var i = 0; i < tiers.length; i++) if (tiers[i].span * 1.01 >= seconds) return tiers[i];
 		return tiers[tiers.length - 1];
 	}
 	function loadGroup(group, tier) {
@@ -270,29 +314,27 @@
 	function cfg() { return (state.manifest && state.manifest.config) || {}; }
 	function rangeUnit() {
 		var r = cfg().range;
-		if (r === 'statute') return { k: 0.000621371, u: 'mi' };
-		if (r === 'metric') return { k: 0.001, u: 'km' };
-		return { k: 0.000539956803, u: 'nm' };
+		if (r === 'statute') return { k: 0.000621371, u: 'mi', name: 'statute miles' };
+		if (r === 'metric') return { k: 0.001, u: 'km', name: 'kilometres' };
+		return { k: 0.000539956803, u: 'nm', name: 'nautical miles' };
 	}
 	function tempConv(a) {
 		var c = cfg(), div = c.temp_multiplier || 1000;
 		return map(a, function (v) { v = v / div; return c.fahrenheit ? v * 1.8 + 32 : v; });
 	}
 	function tempUnit() { return cfg().fahrenheit ? '°F' : '°C'; }
+	function tempC(v) { return cfg().fahrenheit ? (v - 32) / 1.8 : v; }
 
 	// ------------------------------------------------------------ chart definitions
 	//
 	// build(view, ctx) returns
-	//   lines: [{label, color, data, raw?, width?, fill?, grad?, solid?, dash?, desc, adv?}]
+	//   lines: [{label, color, data, raw?, width?, fill?, grad?, solid?, dash?, desc, adv?, nosmooth?}]
 	//   bands: [{label, color, hi, lo, a?, desc, adv?}]
-	//   chips: [[label, value, unit?]]
+	//   stat:  {items: [[label, value]], unit, now, nowUnit?, status?}
 	//   y: {min, max, softMin, softMax, mirror}, fmt(v) axis labels, tip(v) tooltip values
 
 	function C(n) { return cssVar('--s' + n); }
 	function N() { return cssVar('--neutral'); }
-	function chips3(s, f, unit, peakLabel) {
-		return [['Now', f(s.last), unit], ['Avg', f(s.avg), unit], [peakLabel || 'Peak', f(s.max), unit]];
-	}
 	var f0 = function (x) { return fmtNum(x, 0); };
 	var f1 = function (x) { return fmtNum(x, 1); };
 
@@ -306,37 +348,32 @@
 				return p - (t || 0) - (m || 0);
 			});
 			var lines = [
-				{ label: 'All aircraft', color: C(1), data: total, grad: true, width: 2, desc: 'Every aircraft heard recently, with or without a position.' },
-				{ label: 'ADS-B position', color: C(3), data: gps, desc: 'Aircraft broadcasting their own GPS position (ADS-B).' },
+				{ label: 'All aircraft', color: C(1), data: total, grad: true, desc: 'Every aircraft heard recently, with or without a position.' },
+				{ label: 'ADS-B position', color: C(3), data: gps, desc: 'Aircraft broadcasting their own GPS position.' },
 			];
-			if (any(mlat)) lines.push({ label: 'MLAT position', color: C(7), data: mlat, desc: 'Position worked out by multilateration from several receivers (needs an MLAT client).' });
-			if (any(tisb)) lines.push({ label: 'TIS-B position', color: C(4), data: tisb, desc: 'Position relayed by ground stations (mostly in the USA).', adv: true });
+			if (any(mlat)) lines.push({ label: 'MLAT position', color: C(7), data: mlat, desc: 'Position worked out by multilateration from several receivers.' });
+			if (any(tisb)) lines.push({ label: 'TIS-B position', color: C(4), data: tisb, desc: 'Position relayed by ground stations (mostly USA).', adv: true });
 			lines.push({ label: 'No position', color: C(8), data: sub(total, pos), desc: 'Heard, but no position known, e.g. older Mode S transponders.' });
-			var s = stats(total), smax = stats(v.col('ac_total_max'));
-			return {
-				lines: lines, y: { min: 0 },
-				fmt: f0, tip: f0,
-				chips: [['Now', f0(s.last)], ['Avg', f0(s.avg)], ['Peak', f0(smax.max != null ? smax.max : s.max)]],
-			};
+			var peak = stats(v.col('ac_total_max')).max;
+			var st = sline(total, f0, 'aircraft');
+			if (peak != null) st.items[2] = ['peak', f0(peak)];
+			return { lines: lines, y: { min: 0 }, fmt: f0, tip: f0, stat: st };
 		};
 	}
 
 	function rangeChart(v) {
 		var u = rangeUnit(), k = function (x) { return x * u.k; };
-		var max = map(v.col('range_max'), k), maxAvg = map(v.col('range_max_avg'), k);
-		var sa = stats(any(maxAvg) ? maxAvg : max), s = stats(max);
-		var fu = function (x) { return fmtNum(x, 0); };
+		var max = map(v.col('range_max'), k);
 		return {
 			lines: [
-				{ label: 'Furthest', color: C(1), data: max, width: 2, desc: 'The most distant aircraft position received.' },
+				{ label: 'Furthest', color: C(1), data: max, desc: 'The most distant aircraft position received.' },
 				{ label: 'Median', color: N(), data: map(v.col('range_median'), k), desc: 'Half of all positions were closer than this.' },
 				{ label: 'Closest', color: C(2), data: map(v.col('range_min'), k), desc: 'The nearest aircraft position received.', adv: true },
 			],
-			bands: [{ label: 'Middle 50%', color: C(3), hi: map(v.col('range_q3'), k), lo: map(v.col('range_q1'), k), a: 0.22, desc: 'Half of all positions fall inside this distance band (1st to 3rd quartile).' }],
-			y: { min: 0 },
-			fmt: function (x) { return fmtNum(x, 0); },
+			bands: [{ label: 'Middle 50%', color: C(3), hi: map(v.col('range_q3'), k), lo: map(v.col('range_q1'), k), a: 0.22, desc: 'Half of all positions fall inside this band (1st to 3rd quartile).' }],
+			y: { min: 0 }, fmt: f0,
 			tip: function (x) { return fmtNum(x, 1) + ' ' + u.u; },
-			chips: [['Now', fu(s.last), u.u], ['Typical max', fu(sa.avg), u.u], ['Record', fu(s.max), u.u]],
+			stat: sline(max, f0, u.u),
 		};
 	}
 
@@ -345,20 +382,18 @@
 			var median = v.col('sig_median'), signal = isUat ? null : v.col('sig_signal');
 			var mes = zip([median, signal], function (m, s) { return m != null ? m : s; });
 			var lines = [
-				{ label: 'Loudest', color: C(1), data: v.col('sig_peak'), desc: 'The strongest message in each period. Near 0 dBFS means the receiver is close to overloading.' },
-				{ label: 'Typical', color: N(), data: mes, width: 2, desc: 'The median message level.' },
-				{ label: 'Weakest', color: C(2), data: v.col('sig_min'), desc: 'The quietest message the decoder still understood.' },
+				{ label: 'Loudest', color: C(1), data: v.col('sig_peak'), desc: 'Strongest message. Near 0 dBFS the receiver is close to overloading.' },
+				{ label: 'Typical', color: N(), data: mes, desc: 'Median message level.' },
+				{ label: 'Weakest', color: C(2), data: v.col('sig_min'), desc: 'Quietest message still decoded.' },
 			];
 			if (!isUat && v.has('sig_noise')) lines.push({ label: 'Noise floor', color: C(6), data: v.col('sig_noise'), desc: 'Background noise measured by the decoder. Lower is better.' });
-			var sm = stats(mes), sp = stats(v.col('sig_peak'));
-			var fd = function (x) { return x == null ? '–' : x.toFixed(1); };
+			var fd = function (x) { return x == null || !isFinite(x) ? '-' : x.toFixed(1); };
 			return {
 				lines: lines,
 				bands: [{ label: 'Middle 50%', color: C(3), hi: v.col('sig_q3'), lo: v.col('sig_q1'), a: 0.22, desc: 'Half of all messages fall in this level band.' }],
-				y: { softMax: 0, softMin: -40 },
-				fmt: f0,
+				y: { softMax: 0, softMin: -40 }, fmt: f0,
 				tip: function (x) { return x.toFixed(1) + ' dBFS'; },
-				chips: [['Typical', fd(sm.avg), 'dBFS'], ['Loudest', fd(sp.max), 'dBFS']],
+				stat: sline(mes, fd, 'dBFS', [['loudest', fd(stats(v.col('sig_peak')).max)]]),
 			};
 		};
 	}
@@ -366,9 +401,9 @@
 	function gainChart(v) {
 		var g = v.col('gain'), s = stats(g);
 		return {
-			lines: [{ label: 'Gain', color: C(8), data: g, width: 2, desc: 'Receiver gain in dB.', nosmooth: true }],
+			lines: [{ label: 'Gain', color: C(8), data: g, width: 2, desc: 'Receiver gain.', nosmooth: true }],
 			y: {}, fmt: f1, tip: function (x) { return x.toFixed(1) + ' dB'; },
-			chips: [['Now', f1(s.last), 'dB'], ['Range', f1(s.min) + '–' + f1(s.max), 'dB']],
+			stat: { items: [['low', f1(s.min)], ['high', f1(s.max)]], unit: 'dB', now: f1(s.last) },
 		};
 	}
 
@@ -398,28 +433,27 @@
 		var lines = [], bands = [];
 		var wk = ctx.overlayOn ? weekOverlay(v.x, ctx.d8) : null;
 		if (wk) {
-			bands.push({ label: 'Last 7 days range', color: N(), hi: wk.hi, lo: wk.lo, a: 0.15, desc: 'Lowest to highest rate at this time of day over the previous 7 days.' });
-			lines.push({ label: 'Last 7 days average', color: N(), data: wk.avg, dash: [5, 4], width: 1.5, desc: 'Average rate at this time of day over the previous 7 days. Compare today against it.' });
+			bands.push({ label: 'Last 7 days range', color: N(), hi: wk.hi, lo: wk.lo, a: 0.14, desc: 'Lowest to highest rate at this time of day over the previous 7 days.' });
+			lines.push({ label: 'Last 7 days average', color: N(), data: wk.avg, dash: [5, 4], desc: 'Average rate at this time of day over the previous 7 days.' });
 		}
-		lines.push({ label: 'Messages', color: C(1), data: msgs, grad: true, width: 2, desc: 'All messages decoded per second (local receiver plus any network input).' });
-		lines.push({ label: 'With position', color: C(3), data: v.col('msg_pos'), desc: 'Messages per second that carried an aircraft position.' });
+		lines.push({ label: 'Messages', color: C(1), data: msgs, grad: true, desc: 'Messages decoded per second (local receiver plus network input).' });
+		lines.push({ label: 'With position', color: C(3), data: v.col('msg_pos'), desc: 'Messages per second that carried a position.' });
 		var strong = v.col('msg_strong');
-		if (any(strong) && !ctx.hasAirspy) lines.push({ label: 'Very strong', color: C(8), data: strong, fill: 0.3, desc: 'Messages louder than −3 dBFS. Under ~5% of all messages is fine; much more suggests the gain is too high.' });
-		var s = stats(msgs), ss = stats(strong);
-		var c = chips3(s, f0, '/s');
-		if (ss.n && s.sum) c.push(['Very strong', (100 * ss.sum / s.sum).toFixed(1), '%']);
-		return { lines: lines, bands: bands, y: { min: 0 }, fmt: f0, tip: function (x) { return fmtNum(x, 0) + ' /s'; }, chips: c };
+		if (any(strong) && !ctx.hasAirspy) lines.push({ label: 'Very strong', color: C(8), data: strong, fill: 0.3, desc: 'Messages louder than -3 dBFS. Above about 5% of all messages suggests the gain is too high.' });
+		var s = stats(msgs), ss = stats(strong), extra = [];
+		if (ss.n && s.sum) extra.push(['very strong', (100 * ss.sum / s.sum).toFixed(1) + '%']);
+		return { lines: lines, bands: bands, y: { min: 0 }, fmt: f0, tip: function (x) { return fmtNum(x, 0) + ' /s'; }, stat: sline(msgs, f0, 'msg/s', extra) };
 	}
 
 	function maximaChart(v) {
 		var m = addnan(v.col('msg_local_max'), v.col('msg_remote_max')), p = v.col('msg_pos_max');
 		return {
 			lines: [
-				{ label: 'Peak messages', color: C(1), data: m, width: 2, desc: 'The highest one-second message rate in each period.' },
-				{ label: 'Peak positions', color: C(3), data: p, desc: 'The highest one-second position rate in each period.' },
+				{ label: 'Peak messages', color: C(1), data: m, desc: 'Highest one-second message rate in each period.' },
+				{ label: 'Peak positions', color: C(3), data: p, desc: 'Highest one-second position rate in each period.' },
 			],
 			y: { min: 0 }, fmt: f0, tip: function (x) { return fmtNum(x, 0) + ' /s'; },
-			chips: [['Messages', f0(stats(m).max), '/s'], ['Positions', f0(stats(p).max), '/s']],
+			stat: sline(m, f0, 'msg/s', [['positions peak', f0(stats(p).max)]]),
 		};
 	}
 
@@ -427,9 +461,9 @@
 		var msgs = addnan(v.col('msg_local'), v.col('msg_remote'));
 		var rate = zip([msgs, v.col('ac_total')], function (m, a) { return m == null || !a ? null : m / a; });
 		return {
-			lines: [{ label: 'Messages per aircraft', color: C(1), data: rate, width: 2, grad: true, desc: 'Messages per second divided by the number of aircraft.' }],
+			lines: [{ label: 'Messages per aircraft', color: C(1), data: rate, grad: true, desc: 'Messages per second divided by aircraft tracked.' }],
 			y: { min: 0 }, fmt: f1, tip: function (x) { return x.toFixed(1) + ' /s'; },
-			chips: chips3(stats(rate), f1, '/s'),
+			stat: sline(rate, f1, 'msg/s per aircraft'),
 		};
 	}
 
@@ -439,14 +473,14 @@
 		var multi = ema(sub(all, single), v.step, 480);
 		single = ema(single, v.step, 480);
 		var st = stack([multi, single]);
-		var tot = stats(addnan(multi, single)), sing = stats(single);
+		var tot = addnan(multi, single), ts = stats(tot), sing = stats(single);
 		return {
 			lines: [
-				{ label: 'One message only', color: C(2), data: st[1], raw: single, fill: 1, solid: true, desc: 'Tracks with a single message: usually noise or aircraft at the very edge of range.' },
-				{ label: 'Real tracks', color: C(1), data: st[0], raw: multi, fill: 1, solid: true, desc: 'Tracks with more than one message: aircraft genuinely received.' },
+				{ label: 'One message only', color: C(2), data: st[1], raw: single, fill: 1, solid: true, desc: 'Tracks with a single message: usually noise or aircraft at the edge of range.' },
+				{ label: 'Real tracks', color: C(1), data: st[0], raw: multi, fill: 1, solid: true, desc: 'Tracks with more than one message.' },
 			],
 			y: { min: 0 }, fmt: f0, tip: function (x) { return fmtNum(x, 0) + ' /h'; },
-			chips: [['Avg', f0(tot.avg), '/h'], ['Peak', f0(tot.max), '/h'], ['One-message', tot.sum ? (100 * sing.sum / tot.sum).toFixed(0) : '–', '%']],
+			stat: sline(tot, f0, 'per hour', [['one-message', ts.sum ? (100 * sing.sum / ts.sum).toFixed(0) + '%' : '-']]),
 		};
 	}
 
@@ -456,21 +490,20 @@
 			demod = map(v.col('cpu_demod'), pc), airspy = map(v.col('cpu_airspy'), pc);
 		var st = stack([reader, bg, demod]);
 		var lines = [
-			{ label: 'Demodulator', color: C(7), data: st[2], raw: demod, fill: 1, solid: true, desc: 'Turning the raw radio signal into messages. The heaviest part.' },
+			{ label: 'Demodulator', color: C(7), data: st[2], raw: demod, fill: 1, solid: true, desc: 'Turning the raw radio signal into messages.' },
 			{ label: 'Other', color: C(3), data: st[1], raw: bg, fill: 1, solid: true, desc: 'Network output, JSON files and other background work.' },
-			{ label: 'USB', color: C(1), data: st[0], raw: reader, fill: 1, solid: true, desc: 'Reading samples from the SDR over USB.' },
+			{ label: 'USB', color: C(1), data: st[0], raw: reader, fill: 1, solid: true, desc: 'Reading samples from the SDR.' },
 		];
-		if (any(airspy)) lines.push({ label: 'Airspy', color: C(2), data: airspy, width: 1.5, desc: 'CPU used by airspy_adsb.' });
-		var p = function (x) { return fmtNum(x, 1); };
+		if (any(airspy)) lines.push({ label: 'Airspy', color: C(2), data: airspy, desc: 'CPU used by airspy_adsb.' });
 		return {
 			lines: lines, y: { min: 0, softMax: 5 },
 			fmt: function (x) { return fmtNum(x, 0) + '%'; }, tip: function (x) { return x.toFixed(1) + '%'; },
-			chips: chips3(stats(st[2]), p, '%'),
+			stat: sline(st[2], f1, '% of a core'),
 		};
 	}
 
 	function dfChart(v) {
-		var types = [[17, 'ADS-B'], [11, 'All-call replies (½)'], [4, 'Altitude replies'], [5, 'Squawk replies'], [20, 'Comm-B altitude'], [21, 'Comm-B squawk'], [0, 'Short air-air'], [16, 'Long air-air'], [18, 'TIS-B / non-transponder'], [19, 'Military']];
+		var types = [[17, 'ADS-B'], [11, 'All-call replies, halved'], [4, 'Altitude replies'], [5, 'Squawk replies'], [20, 'Comm-B altitude'], [21, 'Comm-B squawk'], [0, 'Short air-air'], [16, 'Long air-air'], [18, 'TIS-B and non-transponder'], [19, 'Military']];
 		var lines = [];
 		types.forEach(function (t, i) {
 			var a = v.col('df_' + t[0]);
@@ -481,15 +514,16 @@
 				desc: t[1], adv: i >= 6,
 			});
 		});
-		return { lines: lines, y: { min: 0 }, fmt: f0, tip: function (x) { return fmtNum(x, 1) + ' /s'; }, chips: [] };
+		var df17 = lines.length ? lines[0].data : null;
+		return { lines: lines, y: { min: 0 }, fmt: f0, tip: function (x) { return fmtNum(x, 1) + ' /s'; }, stat: { items: [['DF17 avg', f1(stats(df17).avg)]], unit: '/s', now: f1(stats(df17).last) } };
 	}
 
 	function uatMessagesChart(v) {
 		var m = v.col('msg');
 		return {
-			lines: [{ label: 'Messages', color: C(1), data: m, width: 2, grad: true, desc: 'UAT messages decoded per second.' }],
+			lines: [{ label: 'Messages', color: C(1), data: m, grad: true, desc: 'UAT messages decoded per second.' }],
 			y: { min: 0 }, fmt: f1, tip: function (x) { return x.toFixed(1) + ' /s'; },
-			chips: chips3(stats(m), f1, '/s'),
+			stat: sline(m, f1, 'msg/s'),
 		};
 	}
 
@@ -498,8 +532,8 @@
 			var med = v.col(m + '_median');
 			return {
 				lines: [
-					{ label: 'Loudest', color: C(1), data: v.col(m + '_max'), desc: 'Highest value in each period.' },
-					{ label: 'Typical', color: N(), data: med, width: 2, desc: 'Median value.' },
+					{ label: 'Highest', color: C(1), data: v.col(m + '_max'), desc: 'Highest value in each period.' },
+					{ label: 'Typical', color: N(), data: med, desc: 'Median value.' },
 					{ label: 'Lowest', color: C(2), data: v.col(m + '_min'), desc: 'Lowest value in each period.' },
 				],
 				bands: [
@@ -508,7 +542,7 @@
 				],
 				y: { min: 0, softMax: m === 'snr' ? 45 : 75 }, fmt: f0,
 				tip: function (x) { return x.toFixed(1) + ' dB'; },
-				chips: [['Typical', f1(stats(med).avg), 'dB']],
+				stat: sline(med, f1, 'dB'),
 			};
 		};
 	}
@@ -521,10 +555,10 @@
 				{ label: 'Gain', color: C(8), data: v.col('gain'), width: 2, desc: 'Airspy gain setting.', nosmooth: true },
 				{ label: 'Sample rate', color: C(1), data: v.col('samplerate'), width: 2, desc: 'Sample rate in MS/s.', nosmooth: true },
 				{ label: 'Preamble filter', color: C(6), data: v.col('preamble_filter'), width: 2, desc: 'Preamble filter setting.' },
-				{ label: 'Lost buffers / min', color: C(2), data: lost, width: 2, desc: 'Sample buffers dropped, usually from CPU or USB overload. Should be 0.' },
+				{ label: 'Lost buffers / min', color: C(2), data: lost, width: 2, desc: 'Sample buffers dropped because of CPU or USB overload. Should be 0.' },
 			],
 			y: { min: 0 }, fmt: f0, tip: f1,
-			chips: [['Lost buffers', f0(stats(v.col('lost_buffers')).sum * v.step)], ['Aircraft avg', f0(ac.avg)]],
+			stat: { items: [['lost buffers', f0(stats(v.col('lost_buffers')).sum * v.step)], ['aircraft avg', f0(ac.avg)], ['aircraft peak', f0(ac.max)]], unit: '', now: null },
 		};
 	}
 
@@ -538,10 +572,10 @@
 			pct[n] = zip([raw[n], total], function (a, t) { return a == null || !t ? null : 100 * a / t; });
 		});
 		var order = [
-			['user', 'Programs', 1, 'Normal programs: the decoder, feeders and so on.'],
+			['user', 'Programs', 1, 'Normal programs: decoder, feeders and so on.'],
 			['nice', 'Low priority', 3, 'Low-priority programs, such as graph drawing.'],
 			['system', 'System', 2, 'The operating system kernel.'],
-			['wait', 'Waiting for disk', 8, 'Waiting for the disk or SD card. High values can mean a slow or worn SD card.'],
+			['wait', 'Disk wait', 8, 'Waiting for the disk or SD card. Constantly high values can mean a slow or worn SD card.'],
 			['interrupt', 'Interrupts', 7, 'Hardware interrupt handling.'],
 			['softirq', 'Soft interrupts', 5, 'Deferred interrupt work, mostly networking and USB.'],
 			['steal', 'Steal', 4, 'Time taken by the host (virtual machines only).'],
@@ -553,23 +587,26 @@
 		}
 		var usage = st.length ? st[st.length - 1] : null;
 		return {
-			lines: lines, y: { min: 0, softMax: 5 },
+			lines: lines, y: { min: 0, max: 100 },
 			fmt: function (x) { return fmtNum(x, 0) + '%'; }, tip: function (x) { return x.toFixed(1) + '%'; },
-			chips: chips3(stats(usage), f1, '%'),
+			stat: sline(usage, f1, '%'),
 		};
 	}
 
 	function tempChart(v) {
 		var u = tempUnit();
 		var avg = tempConv(v.col('temp_cpu')), mx = tempConv(v.col('temp_cpu_max')), mn = tempConv(v.col('temp_cpu_min'));
-		var lines = [{ label: 'CPU', color: C(2), data: avg, width: 2, desc: 'Average CPU temperature.' }];
+		var lines = [{ label: 'CPU', color: C(2), data: avg, desc: 'Average CPU temperature.' }];
 		var other = tempConv(v.col('temp_other'));
-		if (any(other)) lines.push({ label: 'Other sensor', color: C(1), data: other, width: 2, desc: 'Second temperature sensor.' });
+		if (any(other)) lines.push({ label: 'Other sensor', color: C(1), data: other, desc: 'Second temperature sensor.' });
+		var st = sline(avg, f1, u);
+		st.items[2] = ['hottest', f1(stats(mx).max)];
+		st.items[3] = ['coolest', f1(stats(mn).min)];
 		return {
 			lines: lines,
-			bands: [{ label: 'CPU low–high', color: C(2), hi: mx, lo: mn, a: 0.16, desc: 'Lowest and highest CPU temperature in each period.' }],
-			y: {}, fmt: function (x) { return fmtNum(x, 0) + '°'; }, tip: function (x) { return x.toFixed(1) + ' ' + u; },
-			chips: [['Now', f1(stats(avg).last), u], ['Avg', f1(stats(avg).avg), u], ['Hottest', f1(stats(mx).max), u]],
+			bands: [{ label: 'CPU low to high', color: C(2), hi: mx, lo: mn, a: 0.16, desc: 'Lowest and highest CPU temperature in each period.' }],
+			y: { min: cfg().fahrenheit ? 32 : 0 }, fmt: function (x) { return fmtNum(x, 0) + '°'; }, tip: function (x) { return x.toFixed(1) + ' ' + u; },
+			stat: st,
 		};
 	}
 
@@ -577,7 +614,7 @@
 		var parts = [
 			['used', 'Used by programs', 1, 'Memory programs are actively using.'],
 			['buffers', 'Buffers', 3, 'Temporary storage for disk I/O; freed when needed.'],
-			['cached', 'Cache', 4, 'Files kept in memory to speed things up; freed when needed. A full cache is normal and healthy.'],
+			['cached', 'Cache', 4, 'Files kept in memory to speed things up; freed when needed. A full cache is normal.'],
 			['free', 'Unused', 0, 'Completely unused memory.'],
 		];
 		var st = stack(parts.map(function (p) { return v.col('mem_' + p[0]); }));
@@ -592,7 +629,10 @@
 		return {
 			lines: lines, y: { min: 0 }, bytes: true,
 			fmt: function (x) { return fmtBytes(x, 0); }, tip: function (x) { return fmtBytes(x); },
-			chips: [['Used now', fmtBytes(used.last)], ['Total', fmtBytes(tot.last)], ['In use', tot.last ? (100 * used.last / tot.last).toFixed(0) : '–', '%']],
+			stat: {
+				items: [['used avg', fmtBytes(used.avg)], ['used peak', fmtBytes(used.max)], ['total', fmtBytes(tot.last)]],
+				unit: '', now: tot.last ? (100 * used.last / tot.last).toFixed(0) : null, nowUnit: '% used',
+			},
 		};
 	}
 
@@ -600,35 +640,40 @@
 		var used = addnan(v.col('df_used'), v.col('df_reserved')), free = v.col('df_free');
 		var st = stack([used, free]);
 		var su = stats(used), sf = stats(free);
+		var pct = su.last != null && sf.last != null ? 100 * su.last / (su.last + sf.last) : null;
 		return {
 			lines: [
 				{ label: 'Free', color: N(), a: 0.3, data: st[1], raw: free, fill: 1, solid: true, desc: 'Space still available.' },
-				{ label: 'Used', color: C(1), data: st[0], raw: used, fill: 1, solid: true, desc: 'Space in use (including space reserved for the system).' },
+				{ label: 'Used', color: C(1), data: st[0], raw: used, fill: 1, solid: true, desc: 'Space in use, including space reserved for the system.' },
 			],
 			y: { min: 0 }, bytes: true,
 			fmt: function (x) { return fmtBytes(x, 0); }, tip: function (x) { return fmtBytes(x); },
-			chips: [['Used', fmtBytes(su.last)], ['Free', fmtBytes(sf.last)], ['Full', su.last != null && sf.last != null ? (100 * su.last / (su.last + sf.last)).toFixed(0) : '–', '%']],
+			stat: {
+				items: [['used', fmtBytes(su.last)], ['free', fmtBytes(sf.last)]], unit: '', now: pct == null ? null : pct.toFixed(0), nowUnit: '% full',
+				status: pct >= 95 ? 'crit' : pct >= 85 ? 'warn' : null,
+			},
 		};
 	}
 
 	function mirror(labels, descs, a, b, fmt, tip, bytes) {
 		var neg = map(b, function (x) { return -x; });
+		var sa = stats(a), sb = stats(b);
 		return {
 			lines: [
-				{ label: labels[0], color: C(1), data: a, fill: 0.25, width: 1.5, desc: descs[0] },
-				{ label: labels[1], color: C(2), data: neg, raw: b, fill: 0.25, width: 1.5, desc: descs[1] },
+				{ label: labels[0], color: C(1), data: a, fill: 0.25, desc: descs[0] },
+				{ label: labels[1], color: C(2), data: neg, raw: b, fill: 0.25, desc: descs[1] },
 			],
 			y: { softMin: -1, softMax: 1, mirror: true }, bytes: !!bytes,
 			fmt: function (x) { return fmt(Math.abs(x)); }, tip: tip,
-			chips: [[labels[0] + ' avg', tip(stats(a).avg)], [labels[1] + ' avg', tip(stats(b).avg)]],
+			stat: { items: [[labels[0].toLowerCase() + ' avg', tip(sa.avg)], [labels[0].toLowerCase() + ' peak', tip(sa.max)], [labels[1].toLowerCase() + ' avg', tip(sb.avg)], [labels[1].toLowerCase() + ' peak', tip(sb.max)]], unit: '', now: null },
 		};
 	}
 	function diskIopsChart(v) {
-		return mirror(['Reads', 'Writes'], ['Read operations per second (above the line).', 'Write operations per second (below the line).'],
+		return mirror(['Reads', 'Writes'], ['Read operations per second, above the line.', 'Write operations per second, below the line.'],
 			v.col('disk_ops_read'), v.col('disk_ops_write'), f0, function (x) { return fmtNum(x, 1) + ' /s'; });
 	}
 	function diskBwChart(v) {
-		return mirror(['Reads', 'Writes'], ['Data read per second (above the line).', 'Data written per second (below the line).'],
+		return mirror(['Reads', 'Writes'], ['Data read per second, above the line.', 'Data written per second, below the line.'],
 			v.col('disk_bytes_read'), v.col('disk_bytes_write'),
 			function (x) { return fmtBytes(x, 0); }, function (x) { return fmtBytes(x) + '/s'; }, true);
 	}
@@ -640,166 +685,163 @@
 		var ifs = netIfaces();
 		var rx = addnan.apply(null, ifs.map(function (i) { return v.col('net_' + i + '_rx'); }));
 		var tx = addnan.apply(null, ifs.map(function (i) { return v.col('net_' + i + '_tx'); }));
-		return mirror(['Download', 'Upload'], ['Data received per second (above the line).', 'Data sent per second (below the line), mostly feeding aggregator sites.'],
+		return mirror(['Download', 'Upload'], ['Data received per second, above the line.', 'Data sent per second, below the line. Mostly feeding aggregator sites.'],
 			rx, tx, function (x) { return fmtBytes(x, 0); }, function (x) { return fmtBytes(x) + '/s'; }, true);
 	}
 
+	// kpi: true = the current value is already on a stat tile, so the card does not repeat it
 	var SECTIONS = [
 		{
-			id: 'traffic', group: 'adsb', title: 'Traffic', desc: 'What your receiver is hearing', charts: [
+			id: 'traffic', group: 'adsb', title: 'Traffic', icon: 'activity', charts: [
 				{
-					id: 'messages', title: 'Messages received', unit: 'messages per second', wide: true, height: 260, build: messagesChart, need: ['msg_local'], overlay: true,
+					id: 'messages', title: 'Messages received', icon: 'activity', wide: true, height: 250, kpi: true, build: messagesChart, need: ['msg_local'], overlay: true,
 					src: ['msg_local', 'msg_remote', 'msg_pos', 'msg_strong'], calc: 'Messages = local accepted + remote accepted.',
-					info: 'How many messages your receiver decodes every second. This is the best single number for how much your station hears.',
-					tip: 'A daily rhythm (busy days, quiet nights) is normal. A drop that breaks the usual pattern points to the antenna, cable, SDR or decoder.',
+					info: 'Messages your receiver decodes every second. The best single measure of how much your station hears.',
+					note: 'A daily rhythm is normal. A drop that breaks the usual pattern points to the antenna, cable, SDR or decoder.',
 				},
 				{
-					id: 'aircraft', title: 'Aircraft tracked', unit: 'aircraft', build: aircraftChart(false), need: ['ac_total'],
-					src: ['ac_total', 'ac_total_max', 'ac_pos', 'ac_gps', 'ac_mlat', 'ac_tisb'], calc: 'No position = all aircraft − aircraft with a position.',
-					info: 'How many aircraft your receiver is tracking at once, and how many of them have a known position.',
-					tip: 'The gap between "All aircraft" and the position lines is aircraft you can hear but not place on a map.',
+					id: 'aircraft', title: 'Aircraft tracked', icon: 'plane', kpi: true, build: aircraftChart(false), need: ['ac_total'],
+					src: ['ac_total', 'ac_total_max', 'ac_pos', 'ac_gps', 'ac_mlat', 'ac_tisb'], calc: 'No position = all aircraft - aircraft with a position.',
+					info: 'Aircraft tracked at the same time, and how many of them have a known position.',
 				},
 				{
-					id: 'tracks', title: 'New aircraft per hour', unit: 'tracks per hour, 8-min smoothing', build: tracksChart, need: ['tracks_all'],
-					src: ['tracks_all', 'tracks_single'], calc: 'Real tracks = all tracks − one-message tracks, both × 3600 and smoothed over 8 minutes.',
-					info: 'A new track starts each time an aircraft is heard for the first time. This counts how many start per hour.',
-					tip: 'A large share of one-message tracks usually means noise or interference rather than real aircraft.',
+					id: 'tracks', title: 'New aircraft per hour', icon: 'route', build: tracksChart, need: ['tracks_all'],
+					src: ['tracks_all', 'tracks_single'], calc: 'Real tracks = all tracks - one-message tracks, both x 3600, smoothed over 8 minutes.',
+					info: 'A track starts each time an aircraft is heard for the first time. This counts how many start per hour.',
+					note: 'A large share of one-message tracks usually means noise or interference.',
 				},
 				{
-					id: 'per_ac', title: 'Messages per aircraft', unit: 'messages per second, per aircraft', build: perAircraftChart, need: ['msg_local', 'ac_total'], all: true,
-					src: ['msg_local', 'msg_remote', 'ac_total'], calc: 'Messages per second ÷ aircraft tracked.',
-					info: 'How many messages you get from each aircraft on average. It shows reception quality without depending on how busy the sky is.',
-					tip: 'Higher is better: you hear each aircraft more clearly. Spikes at quiet times with very few aircraft are normal.',
+					id: 'per_ac', title: 'Messages per aircraft', icon: 'gauge', build: perAircraftChart, need: ['msg_local', 'ac_total'], all: true,
+					src: ['msg_local', 'msg_remote', 'ac_total'], calc: 'Messages per second / aircraft tracked.',
+					info: 'Messages per second from each aircraft on average. Shows reception quality independent of how busy the sky is.',
+					note: 'Higher is better. Spikes when only a few aircraft are around are normal.',
 				},
 			],
 		},
 		{
-			id: 'reception', group: 'adsb', title: 'Reception', desc: 'How far and how clearly you receive', charts: [
+			id: 'reception', group: 'adsb', title: 'Reception', icon: 'crosshair', charts: [
 				{
-					id: 'range', title: 'Distance to aircraft', unit: null, build: rangeChart, need: ['range_max'],
+					id: 'range', title: 'Distance to aircraft', icon: 'crosshair', kpi: true, build: rangeChart, need: ['range_max'],
 					src: ['range_max', 'range_max_avg', 'range_median', 'range_min', 'range_q1', 'range_q3'],
-					info: 'How far away the aircraft you receive are, measured from the receiver location set in your decoder.',
-					tip: 'Range is limited by antenna height, obstacles and the horizon. It often drops at night simply because fewer high-flying aircraft are around.',
+					info: 'How far away received aircraft are, from the receiver location set in your decoder.',
+					note: 'Limited by antenna height, obstacles and the horizon. Often lower at night because fewer high-flying aircraft are around.',
 				},
 				{
-					id: 'signal', title: 'Signal strength', unit: 'dBFS, 0 = loudest the SDR can measure', build: signalChart(false), need: ['sig_median', 'sig_signal'],
-					src: ['sig_signal', 'sig_median', 'sig_peak', 'sig_min', 'sig_q1', 'sig_q3', 'sig_noise'], calc: 'Typical = median level, or the mean level on decoders that do not report a median.',
-					info: 'How loud received messages are. dBFS counts down from 0 (the loudest the receiver can handle), so −20 is quieter than −5.',
-					tip: 'If "Loudest" sits near 0 dBFS, try lowering the gain. A rising noise floor can mean new interference nearby.',
+					id: 'signal', title: 'Signal strength', icon: 'signal', kpi: true, build: signalChart(false), need: ['sig_median', 'sig_signal'],
+					src: ['sig_signal', 'sig_median', 'sig_peak', 'sig_min', 'sig_q1', 'sig_q3', 'sig_noise'], calc: 'Typical = median level, or the mean on decoders without a median.',
+					info: 'How loud received messages are in dBFS, counting down from 0 (the loudest the SDR can measure).',
+					note: 'If the loudest messages sit near 0 dBFS, try lowering the gain. A rising noise floor can mean new interference.',
 				},
 				{
-					id: 'maxima', title: 'Peak rates', unit: 'per second', build: maximaChart, need: ['msg_local_max'],
+					id: 'maxima', title: 'Peak rates', icon: 'trending', build: maximaChart, need: ['msg_local_max'],
 					src: ['msg_local_max', 'msg_remote_max', 'msg_pos_max'],
-					info: 'The busiest single moment in each time slot, rather than the average. Shows how much your setup copes with at its peak.',
+					info: 'The busiest single second in each time slot, rather than the average.',
 				},
 				{
-					id: 'gain', title: 'Receiver gain', unit: 'dB', build: gainChart, need: ['gain'],
-					src: ['gain'],
-					info: 'The gain setting the decoder reports. With automatic gain you will see it adjust over time.',
-				},
-			],
-		},
-		{
-			id: 'decoder', group: 'adsb', title: 'Decoder', desc: 'How hard the decoding software works', charts: [
-				{
-					id: 'rcpu', title: 'Decoder CPU use', unit: '% of one CPU core', build: receiverCpuChart, need: ['cpu_demod'],
-					src: ['cpu_reader', 'cpu_background', 'cpu_demod', 'cpu_airspy'], calc: 'Each value is milliseconds of CPU per second ÷ 10.',
-					info: 'CPU time the decoder (readsb / dump1090) uses, as a share of one core.',
-					tip: 'If the total gets close to 100%, the decoder cannot keep up and messages are lost.',
-				},
-				{
-					id: 'df', title: 'Message types', unit: 'messages per second by downlink format', build: dfChart, need: ['df_17'],
-					src: ['df_17', 'df_11', 'df_4', 'df_5', 'df_20', 'df_21', 'df_0', 'df_16', 'df_18', 'df_19'], calc: 'Per-minute counts ÷ 60 (DF11 ÷ 120 so it fits).',
-					info: 'Messages split by type ("downlink format"). DF17 is ADS-B; the others are mostly replies to radar interrogations.',
+					id: 'gain', title: 'Receiver gain', icon: 'radio', build: gainChart, need: ['gain'], src: ['gain'],
+					info: 'The gain the decoder reports. With automatic gain it changes over time.',
 				},
 			],
 		},
 		{
-			id: 'uat', group: 'uat', title: 'UAT 978 MHz', desc: 'The US-only 978 MHz data link', charts: [
-				{ id: 'uat_messages', title: 'Messages received', unit: 'messages per second', build: uatMessagesChart, need: ['msg'], src: ['msg'], info: 'UAT messages decoded per second by dump978.' },
-				{ id: 'uat_aircraft', title: 'Aircraft tracked', unit: 'aircraft', build: aircraftChart(true), need: ['ac_total'], src: ['ac_total', 'ac_pos', 'ac_gps', 'ac_tisb'], info: 'UAT aircraft tracked at once, and how many have a position.' },
-				{ id: 'uat_range', title: 'Distance to aircraft', build: rangeChart, need: ['range_max'], src: ['range_max', 'range_max_avg', 'range_median', 'range_min', 'range_q1', 'range_q3'], info: 'How far away the UAT aircraft you receive are.' },
-				{ id: 'uat_signal', title: 'Signal strength', unit: 'dBFS', build: signalChart(true), need: ['sig_median'], src: ['sig_median', 'sig_peak', 'sig_min', 'sig_q1', 'sig_q3'], info: 'How loud received UAT messages are.' },
-				{ id: 'uat_gain', title: 'Receiver gain', unit: 'dB', build: gainChart, need: ['gain'], src: ['gain'], info: 'The UAT receiver gain setting.' },
-			],
-		},
-		{
-			id: 'airspy', group: 'airspy', title: 'Airspy', desc: 'Statistics from airspy_adsb', charts: [
-				{ id: 'as_rssi', title: 'Signal strength (RSSI)', unit: 'dB', build: airspySignal('rssi'), need: ['rssi_median'], src: ['rssi_min', 'rssi_p5', 'rssi_q1', 'rssi_median', 'rssi_q3', 'rssi_p95', 'rssi_max'], info: 'Received signal strength of decoded messages.' },
-				{ id: 'as_snr', title: 'Signal to noise', unit: 'dB', build: airspySignal('snr'), need: ['snr_median'], src: ['snr_min', 'snr_p5', 'snr_q1', 'snr_median', 'snr_q3', 'snr_p95', 'snr_max'], info: 'How far messages stand out above the noise. Higher is better.' },
-				{ id: 'as_noise', title: 'Noise', unit: 'dB', build: airspySignal('noise'), need: ['noise_median'], src: ['noise_min', 'noise_p5', 'noise_q1', 'noise_median', 'noise_q3', 'noise_p95', 'noise_max'], info: 'Background noise level. Lower is better.' },
-				{ id: 'as_misc', title: 'Settings and health', build: airspyMiscChart, need: ['samplerate'], src: ['gain', 'samplerate', 'preamble_filter', 'lost_buffers', 'aircraft_count'], info: 'Airspy settings, plus lost buffers (data dropped because the computer could not keep up).' },
-			],
-		},
-		{
-			id: 'system', group: 'system', title: 'System health', desc: 'The computer running your receiver', charts: [
+			id: 'decoder', group: 'adsb', title: 'Decoder', icon: 'cpu', charts: [
 				{
-					id: 'cpu', title: 'CPU use', unit: '% of all cores', wide: true, build: systemCpuChart, need: ['cpu_idle'],
-					src: ['cpu_user', 'cpu_nice', 'cpu_system', 'cpu_wait', 'cpu_interrupt', 'cpu_softirq', 'cpu_steal', 'cpu_idle'], calc: 'Each state ÷ the sum of all states (including idle) × 100.',
+					id: 'rcpu', title: 'Decoder CPU', icon: 'cpu', build: receiverCpuChart, need: ['cpu_demod'],
+					src: ['cpu_reader', 'cpu_background', 'cpu_demod', 'cpu_airspy'], calc: 'Milliseconds of CPU per second / 10 = % of one core.',
+					info: 'CPU time used by the decoder (readsb or dump1090), as a share of one core.',
+					note: 'Close to 100% the decoder cannot keep up and messages are lost.',
+				},
+				{
+					id: 'df', title: 'Message types', icon: 'layers', build: dfChart, need: ['df_17'],
+					src: ['df_17', 'df_11', 'df_4', 'df_5', 'df_20', 'df_21', 'df_0', 'df_16', 'df_18', 'df_19'], calc: 'Per-minute counts / 60 (DF11 / 120).',
+					info: 'Messages per second by downlink format. DF17 is ADS-B; most others are replies to radar.',
+				},
+			],
+		},
+		{
+			id: 'uat', group: 'uat', title: 'UAT 978 MHz', icon: 'radio', charts: [
+				{ id: 'uat_messages', title: 'UAT messages', icon: 'activity', build: uatMessagesChart, need: ['msg'], src: ['msg'], info: 'UAT messages decoded per second by dump978.' },
+				{ id: 'uat_aircraft', title: 'UAT aircraft', icon: 'plane', build: aircraftChart(true), need: ['ac_total'], src: ['ac_total', 'ac_pos', 'ac_gps', 'ac_tisb'], info: 'UAT aircraft tracked at the same time, and how many have a position.' },
+				{ id: 'uat_range', title: 'UAT distance', icon: 'crosshair', build: rangeChart, need: ['range_max'], src: ['range_max', 'range_max_avg', 'range_median', 'range_min', 'range_q1', 'range_q3'], info: 'How far away received UAT aircraft are.' },
+				{ id: 'uat_signal', title: 'UAT signal', icon: 'signal', build: signalChart(true), need: ['sig_median'], src: ['sig_median', 'sig_peak', 'sig_min', 'sig_q1', 'sig_q3'], info: 'How loud received UAT messages are.' },
+				{ id: 'uat_gain', title: 'UAT gain', icon: 'radio', build: gainChart, need: ['gain'], src: ['gain'], info: 'The UAT receiver gain.' },
+			],
+		},
+		{
+			id: 'airspy', group: 'airspy', title: 'Airspy', icon: 'waves', charts: [
+				{ id: 'as_rssi', title: 'Airspy RSSI', icon: 'signal', build: airspySignal('rssi'), need: ['rssi_median'], src: ['rssi_min', 'rssi_p5', 'rssi_q1', 'rssi_median', 'rssi_q3', 'rssi_p95', 'rssi_max'], info: 'Received signal strength of decoded messages.' },
+				{ id: 'as_snr', title: 'Airspy SNR', icon: 'signal', build: airspySignal('snr'), need: ['snr_median'], src: ['snr_min', 'snr_p5', 'snr_q1', 'snr_median', 'snr_q3', 'snr_p95', 'snr_max'], info: 'How far messages stand out above the noise. Higher is better.' },
+				{ id: 'as_noise', title: 'Airspy noise', icon: 'waves', build: airspySignal('noise'), need: ['noise_median'], src: ['noise_min', 'noise_p5', 'noise_q1', 'noise_median', 'noise_q3', 'noise_p95', 'noise_max'], info: 'Background noise level. Lower is better.' },
+				{ id: 'as_misc', title: 'Airspy settings', icon: 'radio', build: airspyMiscChart, need: ['samplerate'], src: ['gain', 'samplerate', 'preamble_filter', 'lost_buffers', 'aircraft_count'], info: 'Airspy settings, plus lost buffers (data dropped because the computer could not keep up).' },
+			],
+		},
+		{
+			id: 'system', group: 'system', title: 'System', icon: 'server', charts: [
+				{
+					id: 'cpu', title: 'CPU', icon: 'cpu', wide: true, build: systemCpuChart, need: ['cpu_idle'],
+					src: ['cpu_user', 'cpu_nice', 'cpu_system', 'cpu_wait', 'cpu_interrupt', 'cpu_softirq', 'cpu_steal', 'cpu_idle'], calc: 'Each state / sum of all states including idle x 100.',
 					info: 'How busy the processor is, averaged across all cores.',
-					tip: 'Constant high "Waiting for disk" often means the SD card is slow or wearing out.',
 				},
 				{
-					id: 'temp', title: 'Temperature', build: tempChart, need: ['temp_cpu'],
-					src: ['temp_cpu', 'temp_cpu_max', 'temp_cpu_min', 'temp_other'], calc: 'Raw sensor value ÷ TEMP_MULTIPLIER from /etc/default/graphs1090.',
+					id: 'temp', title: 'Temperature', icon: 'thermometer', kpi: true, build: tempChart, need: ['temp_cpu'],
+					src: ['temp_cpu', 'temp_cpu_max', 'temp_cpu_min', 'temp_other'], calc: 'Raw value / TEMP_MULTIPLIER.',
 					info: 'CPU temperature.',
-					tip: 'A Raspberry Pi slows itself down from about 80 °C. A heatsink or better airflow helps.',
+					note: 'A Raspberry Pi slows itself down from about 80 °C.',
 				},
 				{
-					id: 'memory', title: 'Memory', build: memoryChart, need: ['mem_used'],
+					id: 'memory', title: 'Memory', icon: 'memory', build: memoryChart, need: ['mem_used'],
 					src: ['mem_used', 'mem_buffers', 'mem_cached', 'mem_free'],
-					info: 'How the computer\'s memory (RAM) is being used.',
-					tip: 'Cache taking most of the memory is normal; it is given back the moment a program needs it.',
+					info: 'How memory (RAM) is used.',
+					note: 'Cache taking most of the memory is normal; it is given back when a program needs it.',
 				},
 				{
-					id: 'network', title: 'Network traffic', build: networkChart, needRe: /^net_/,
+					id: 'network', title: 'Network', icon: 'network', build: networkChart, needRe: /^net_/,
 					srcFn: function () { var o = []; netIfaces().forEach(function (i) { o.push('net_' + i + '_rx', 'net_' + i + '_tx'); }); return o; },
-					calc: 'Sum of all network interfaces except loopback.',
+					calc: 'Sum of all interfaces except loopback.',
 					info: 'Data sent and received over the network. Upload is drawn below the zero line.',
 				},
 				{
-					id: 'disk_usage', title: 'Disk space', build: diskUsageChart, need: ['df_used'],
+					id: 'disk_usage', title: 'Disk space', icon: 'drive', build: diskUsageChart, need: ['df_used'],
 					src: ['df_used', 'df_reserved', 'df_free'], calc: 'Used = used + reserved.',
-					info: 'How full the root file system (usually the SD card) is.',
-					tip: 'If it fills up completely, logging, graphs and updates can stop working.',
+					info: 'How full the root file system is.',
+					note: 'When it is full, logging, graphs and updates stop working.',
 				},
 				{
-					id: 'disk_iops', title: 'Disk activity', unit: 'operations per second', build: diskIopsChart, need: ['disk_ops_read'],
+					id: 'disk_iops', title: 'Disk operations', icon: 'updown', build: diskIopsChart, need: ['disk_ops_read'],
 					src: ['disk_ops_read', 'disk_ops_write'],
-					info: 'How many read and write operations the disk handles each second. Writes are drawn below the zero line.',
-					tip: 'Lots of constant writing wears out SD cards over time.',
+					info: 'Read and write operations per second. Writes are drawn below the zero line.',
+					note: 'Constant heavy writing wears out SD cards.',
 				},
 				{
-					id: 'disk_bw', title: 'Disk throughput', build: diskBwChart, need: ['disk_bytes_read'],
+					id: 'disk_bw', title: 'Disk throughput', icon: 'updown', build: diskBwChart, need: ['disk_bytes_read'],
 					src: ['disk_bytes_read', 'disk_bytes_write'],
-					info: 'How much data is read from and written to the disk each second. Writes are drawn below the zero line.',
+					info: 'Data read from and written to disk per second. Writes are drawn below the zero line.',
 				},
 			],
 		},
 	];
 
-	// what each exported series means in the decoder's stats.json / collectd
 	var SOURCE_NOTES = {
-		msg_local: 'stats.json: local accepted messages',
-		msg_remote: 'stats.json: remote (network) accepted messages',
-		msg_strong: 'stats.json: local strong signals (> −3 dBFS)',
-		msg_pos: 'stats.json: position messages',
+		msg_local: 'stats.json: local accepted',
+		msg_remote: 'stats.json: remote accepted',
+		msg_strong: 'stats.json: local strong_signals',
+		msg_pos: 'stats.json: position_count_total',
 		ac_total: 'aircraft.json: aircraft seen recently',
 		ac_pos: 'aircraft.json: aircraft with a position',
-		ac_gps: 'aircraft.json: aircraft with an ADS-B position',
-		ac_mlat: 'aircraft.json: aircraft with an MLAT position',
-		ac_tisb: 'aircraft.json: aircraft with a TIS-B position',
-		range_max: 'calculated by dump1090.py from aircraft.json positions',
-		sig_signal: 'stats.json: local signal (mean)',
+		ac_gps: 'aircraft.json: ADS-B positions',
+		ac_mlat: 'aircraft.json: MLAT positions',
+		ac_tisb: 'aircraft.json: TIS-B positions',
+		range_max: 'dump1090.py, from aircraft.json positions',
+		sig_signal: 'stats.json: local signal',
 		sig_noise: 'stats.json: local noise',
-		sig_peak: 'stats.json: local peak signal',
+		sig_peak: 'stats.json: local peak_signal',
 		tracks_all: 'stats.json: tracks all',
-		tracks_single: 'stats.json: tracks single message',
-		cpu_demod: 'stats.json: cpu demod (ms per second)',
-		cpu_reader: 'stats.json: cpu reader (ms per second)',
-		cpu_background: 'stats.json: cpu background (ms per second)',
+		tracks_single: 'stats.json: tracks single_message',
+		cpu_demod: 'stats.json: cpu demod',
+		cpu_reader: 'stats.json: cpu reader',
+		cpu_background: 'stats.json: cpu background',
 		gain: 'stats.json: gain_db',
-		temp_cpu: 'system_stats.py: CPU thermal zone',
+		temp_cpu: 'system_stats.py: thermal zone',
 		mem_used: 'system_stats.py: /proc/meminfo',
 	};
 
@@ -809,54 +851,51 @@
 		return def.all ? def.need.every(has) : def.need.some(has);
 	}
 
-	// ------------------------------------------------------------ KPI cards
+	// ------------------------------------------------------------ stat tiles
 
-	var ICONS = {
-		plane: '<path d="M10.2 13.6L3 11.2l1-1.6 8 .9 4.2-4.6c.8-.8 2.2-.9 2.9-.2.7.7.6 2.1-.2 2.9l-4.6 4.2.9 8-1.6 1-2.4-7.2-3 2.7.3 2.3-1.2 1.2-1.5-3-3-1.5 1.2-1.2 2.3.3z"/>',
-		wave: '<path d="M3 12h3l3-7 4 14 3-7h5"/>',
-		target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
-		bars: '<path d="M5 20v-4M10 20v-8M15 20v-12M20 20V4"/>',
-		pin: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
-		temp: '<path d="M10 13.5V5a2 2 0 0 1 4 0v8.5a4 4 0 1 1-4 0z"/><path d="M12 9v6"/>',
-	};
-
-	var KPIS = [
+	var TILES = [
 		{
 			id: 'aircraft', label: 'Aircraft', icon: 'plane', group: 'adsb', chart: 'aircraft',
 			get: function (v) { return { a: v.col('ac_total'), peak: stats(v.col('ac_total_max')).max, f: f0, delta: 'pct' }; },
 		},
 		{
-			id: 'messages', label: 'Messages', unit: '/s', icon: 'wave', group: 'adsb', chart: 'messages',
+			id: 'messages', label: 'Messages', unit: '/s', icon: 'activity', group: 'adsb', chart: 'messages',
 			get: function (v) { return { a: addnan(v.col('msg_local'), v.col('msg_remote')), f: f0, delta: 'pct' }; },
-		},
-		{
-			id: 'range', label: 'Furthest aircraft', icon: 'target', group: 'adsb', chart: 'range',
-			get: function (v) {
-				var u = rangeUnit();
-				return { a: map(v.col('range_max'), function (x) { return x * u.k; }), unit: u.u, f: f0, delta: 'abs', peakLabel: 'record' };
-			},
-		},
-		{
-			id: 'signal', label: 'Typical signal', unit: 'dBFS', icon: 'bars', group: 'adsb', chart: 'signal',
-			get: function (v) {
-				var a = v.col('sig_median');
-				if (!any(a)) a = v.col('sig_signal');
-				return { a: a, f: function (x) { return x == null ? '–' : x.toFixed(1); }, delta: 'abs', noPeak: true };
-			},
 		},
 		{
 			id: 'positions', label: 'Positions', unit: '/s', icon: 'pin', group: 'adsb', chart: 'messages',
 			get: function (v) { return { a: v.col('msg_pos'), f: f0, delta: 'pct' }; },
 		},
 		{
-			id: 'temp', label: 'CPU temperature', icon: 'temp', group: 'system', chart: 'temp',
-			get: function (v) { return { a: tempConv(v.col('temp_cpu')), unit: tempUnit(), f: f1, delta: 'abs', peakLabel: 'hottest' }; },
+			id: 'range', label: 'Furthest aircraft', icon: 'crosshair', group: 'adsb', chart: 'range',
+			get: function (v) {
+				var u = rangeUnit();
+				return { a: map(v.col('range_max'), function (x) { return x * u.k; }), unit: u.u, f: f0, delta: 'abs', peakLabel: 'record' };
+			},
+		},
+		{
+			id: 'signal', label: 'Signal', unit: 'dBFS', icon: 'signal', group: 'adsb', chart: 'signal',
+			get: function (v) {
+				var a = v.col('sig_median');
+				if (!any(a)) a = v.col('sig_signal');
+				return { a: a, f: function (x) { return x == null || !isFinite(x) ? '-' : x.toFixed(1); }, delta: 'abs', noPeak: true };
+			},
+		},
+		{
+			id: 'temp', label: 'CPU temperature', icon: 'thermometer', group: 'system', chart: 'temp',
+			get: function (v) {
+				var a = tempConv(v.col('temp_cpu')), last = stats(a).last, c = last == null ? null : tempC(last);
+				return {
+					a: a, unit: tempUnit(), f: f1, delta: 'abs', peakLabel: 'hottest', peak: stats(tempConv(v.col('temp_cpu_max'))).max,
+					meter: c == null ? null : Math.max(0, Math.min(1, (c - 20) / 70)),
+					status: c == null ? null : c >= 80 ? 'crit' : c >= 70 ? 'warn' : null,
+				};
+			},
 		},
 	];
 
 	function sparkPath(a, w, h) {
-		var n = a.length, buckets = Math.min(n, 120), pts = [];
-		var lo = Infinity, hi = -Infinity;
+		var n = a.length, buckets = Math.min(n, 100), pts = [], lo = Infinity, hi = -Infinity;
 		for (var b = 0; b < buckets; b++) {
 			var i0 = Math.floor(b * n / buckets), i1 = Math.floor((b + 1) * n / buckets), s = 0, c = 0;
 			for (var i = i0; i < i1; i++) if (a[i] != null) { s += a[i]; c++; }
@@ -869,7 +908,7 @@
 		var line = '', first = null, last = null;
 		pts.forEach(function (v, i) {
 			if (v == null) return;
-			var x = (i / Math.max(1, buckets - 1)) * w, y = h - 3 - ((v - lo) / (hi - lo)) * (h - 8);
+			var x = (i / Math.max(1, buckets - 1)) * w, y = h - 2 - ((v - lo) / (hi - lo)) * (h - 6);
 			line += (line ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1);
 			if (first == null) first = x;
 			last = x;
@@ -877,14 +916,12 @@
 		return { line: line, area: line + 'L' + last.toFixed(1) + ' ' + h + 'L' + first.toFixed(1) + ' ' + h + 'Z' };
 	}
 
-	function renderKpis(views) {
-		var box = $('kpis'), html = '';
-		var color = C(1);
-		KPIS.forEach(function (k) {
+	function renderTiles(views) {
+		var html = '';
+		TILES.forEach(function (k) {
 			var v = views[k.group];
-			if (!v) return;
-			var r = k.get(v);
-			var s = stats(r.a);
+			if (!v || !state.charts[k.chart]) return;
+			var r = k.get(v), s = stats(r.a);
 			if (!s.n) return;
 			var unit = r.unit || k.unit || '';
 			var delta = '';
@@ -892,37 +929,35 @@
 				var d;
 				if (r.delta === 'pct' && s.avg) {
 					d = 100 * (s.last - s.avg) / Math.abs(s.avg);
-					delta = Math.abs(d) < 2 ? 'about avg' : (d > 0 ? '▲ ' : '▼ ') + Math.abs(d).toFixed(0) + '% vs avg';
+					delta = Math.abs(d) < 2 ? 'at avg' : (d > 0 ? '+' : '-') + Math.abs(d).toFixed(0) + '% vs avg';
 				} else if (r.delta === 'abs') {
 					d = s.last - s.avg;
-					delta = Math.abs(d) < 0.05 * Math.max(1, Math.abs(s.avg)) ? 'about avg' : (d > 0 ? '▲ ' : '▼ ') + r.f(Math.abs(d)) + ' vs avg';
+					delta = Math.abs(d) < 0.05 * Math.max(1, Math.abs(s.avg)) ? 'at avg' : (d > 0 ? '+' : '-') + r.f(Math.abs(d)) + ' vs avg';
 				}
 			}
-			var sp = sparkPath(r.a, 200, 38);
-			var gid = 'kg-' + k.id;
+			var cls = r.status ? ' ' + r.status : '';
+			var pill = r.status ? '<span class="pill ' + r.status + '">' + (r.status === 'crit' ? 'Critical' : 'Warning') + '</span>' : '';
 			var subtxt = 'avg ' + r.f(s.avg) + (r.noPeak ? '' : ' · ' + (r.peakLabel || 'peak') + ' ' + r.f(r.peak != null ? r.peak : s.max));
-			html += '<button class="kpi" data-chart="' + k.chart + '" title="Show the ' + esc(k.label.toLowerCase()) + ' chart">' +
-				'<div class="kpi-top"><span class="kpi-ico"><svg viewBox="0 0 24 24">' + ICONS[k.icon] + '</svg></span>' +
-				'<span class="kpi-label">' + esc(k.label) + '</span></div>' +
-				'<div class="kpi-val"><b>' + esc(r.f(s.last)) + '</b><small>' + esc(unit) + '</small>' +
-				(delta ? '<span class="kpi-delta">' + esc(delta) + '</span>' : '') + '</div>' +
-				'<div class="kpi-sub">' + esc(subtxt) + '</div>' +
-				'<div class="kpi-spark">' + (sp ? '<svg viewBox="0 0 200 38" preserveAspectRatio="none" aria-hidden="true">' +
-					'<defs><linearGradient id="' + gid + '" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="' + color + '" stop-opacity=".28"/><stop offset="1" stop-color="' + color + '" stop-opacity="0"/></linearGradient></defs>' +
-					'<path d="' + sp.area + '" fill="url(#' + gid + ')"/><path d="' + sp.line + '" fill="none" stroke="' + color + '" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>' : '') +
+			var sp = sparkPath(r.a, 200, 28);
+			html += '<button class="tile' + cls + '" data-chart="' + k.chart + '" title="Go to the chart">' +
+				'<div class="tile-top"><span class="well">' + icon(k.icon) + '</span><span class="tile-label">' + esc(k.label) + '</span>' + pill + '</div>' +
+				'<div class="tile-val"><b>' + esc(r.f(s.last)) + '</b><small>' + esc(unit) + '</small>' +
+				(delta ? '<span class="delta">' + esc(delta) + '</span>' : '') + '</div>' +
+				(r.meter != null ? '<div class="meter"><i style="width:' + (r.meter * 100).toFixed(0) + '%"></i></div>' : '') +
+				'<div class="tile-sub">' + esc(subtxt) + '</div>' +
+				'<div class="spark">' + (sp ? '<svg viewBox="0 0 200 28" preserveAspectRatio="none" aria-hidden="true">' +
+					'<path d="' + sp.area + '" fill="var(--fg)" fill-opacity=".05"/><path d="' + sp.line + '" fill="none" stroke="var(--muted)" stroke-width="1.25" vector-effect="non-scaling-stroke"/></svg>' : '') +
 				'</div></button>';
 		});
+		var box = $('tiles');
 		box.innerHTML = html;
-		Array.prototype.forEach.call(box.querySelectorAll('.kpi'), function (b) {
-			b.onclick = function () { focusChart(b.dataset.chart); };
-		});
+		each(box.querySelectorAll('.tile'), function (b) { b.onclick = function () { focusChart(b.dataset.chart); }; });
 	}
 
 	function focusChart(id) {
 		var c = state.charts[id];
 		if (!c) return;
-		var secId = c.def.section;
-		if (state.collapsed[secId]) toggleSection(secId);
+		if (state.collapsed[c.def.section]) toggleSection(c.def.section);
 		c.card.scrollIntoView({ behavior: 'smooth', block: 'center' });
 		c.card.classList.remove('flash');
 		void c.card.offsetWidth;
@@ -944,8 +979,9 @@
 			if (!defs.length) return;
 			var s = el('section', 'section' + (state.collapsed[sec.id] ? ' collapsed' : ''));
 			s.id = 'sec-' + sec.id;
-			var head = el('div', 'sec-head', '<h2>' + esc(sec.title) + '</h2><p>' + esc(sec.desc) + '</p>');
-			var btn = el('button', null, state.collapsed[sec.id] ? 'Show' : 'Hide');
+			var head = el('div', 'sec-head', icon(sec.icon) + '<h2>' + esc(sec.title) + '</h2>');
+			var btn = el('button', 'btn ghost sm', state.collapsed[sec.id] ? 'Show' : 'Hide');
+			btn.setAttribute('aria-expanded', String(!state.collapsed[sec.id]));
 			btn.onclick = function () { toggleSection(sec.id); };
 			head.appendChild(btn);
 			s.appendChild(head);
@@ -955,12 +991,12 @@
 				def.section = sec.id;
 				grid.appendChild(makeCard(def));
 			});
-			// an odd number of half-width cards leaves a hole: let the last one span the row
+			// an odd number of half-width cards leaves a hole: let the last one fill the row
 			var half = defs.filter(function (d) { return !d.wide; });
 			if (half.length % 2) state.charts[half[half.length - 1].id].card.classList.add('wide');
 			s.appendChild(grid);
 			root.appendChild(s);
-			var a = el('a', null, esc(sec.title));
+			var a = el('a', null, icon(sec.icon) + esc(sec.title));
 			a.href = '#sec-' + sec.id;
 			a.onclick = function (e) {
 				e.preventDefault();
@@ -977,34 +1013,30 @@
 		var s = $('sec-' + id);
 		if (!s) return;
 		s.classList.toggle('collapsed', !!state.collapsed[id]);
-		s.querySelector('.sec-head button').textContent = state.collapsed[id] ? 'Show' : 'Hide';
+		var b = s.querySelector('.sec-head .btn');
+		b.textContent = state.collapsed[id] ? 'Show' : 'Hide';
+		b.setAttribute('aria-expanded', String(!state.collapsed[id]));
 		if (!state.collapsed[id]) render();
 	}
-
-	var INFO_SVG = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.2"/></svg>';
 
 	function makeCard(def) {
 		var card = el('div', 'card' + (def.wide ? ' wide' : ''));
 		card.id = 'card-' + def.id;
-		var head = el('div', 'card-head');
-		var t = el('div');
-		var ttl = el('div', 'card-ttl', '<h3>' + esc(def.title) + '</h3>');
-		var ib = el('button', 'info-btn', INFO_SVG);
-		ib.title = 'What does this chart show?';
+		var head = el('div', 'card-head', icon(def.icon) + '<span class="card-title">' + esc(def.title) + '</span>');
+		var ib = el('button', 'icon-btn ghost sm', icon('info'));
+		ib.title = 'About this chart';
 		ib.setAttribute('aria-label', 'About ' + def.title);
-		ib.setAttribute('aria-expanded', 'false');
-		ib.onclick = function (e) { e.stopPropagation(); openInfo(def, ib); };
-		ttl.appendChild(ib);
-		t.appendChild(ttl);
-		var unitEl = el('div', 'card-unit', def.unit ? esc(def.unit) : '&nbsp;');
-		t.appendChild(unitEl);
-		head.appendChild(t);
-		var chipsEl = el('div', 'chips');
-		head.appendChild(chipsEl);
+		ib.onclick = function () { openInfo(def); };
+		head.appendChild(ib);
+		var unitEl = el('span', 'card-unit');
+		head.appendChild(unitEl);
+		var nowEl = el('span', 'card-now');
+		nowEl.hidden = true;
+		head.appendChild(nowEl);
 		var tools = el('div', 'card-tools');
 		if (def.overlay) {
-			var lab = el('label', 'toggle', '<input type="checkbox"' + (settings.overlay ? ' checked' : '') + '> Compare to last week');
-			lab.title = 'Shows the same time of day over the previous 7 days (ranges up to 48 hours)';
+			var lab = el('label', 'toggle-lbl', '<span>Last week</span><span class="switch"><input type="checkbox"' + (settings.overlay ? ' checked' : '') + ' aria-label="Compare with the last 7 days"><span></span></span>');
+			lab.title = 'Same time of day over the previous 7 days (ranges up to 48 hours)';
 			lab.querySelector('input').onchange = function (e) {
 				settings.overlay = e.target.checked;
 				save('g1090ui-overlay', settings.overlay);
@@ -1012,21 +1044,27 @@
 			};
 			tools.appendChild(lab);
 		}
-		var csv = el('button', 'icon-btn', '<svg viewBox="0 0 24 24"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14"/></svg>');
-		csv.title = 'Download this data (CSV)';
+		var csv = el('button', 'icon-btn ghost sm', icon('download'));
+		csv.title = 'Download CSV';
+		csv.setAttribute('aria-label', 'Download ' + def.title + ' as CSV');
 		csv.onclick = function () { downloadCsv(def.id); };
 		tools.appendChild(csv);
-		var exp = el('button', 'icon-btn', '<svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>');
+		var exp = el('button', 'icon-btn ghost sm', icon('maximize'));
 		exp.title = 'Full screen';
+		exp.setAttribute('aria-label', 'Show ' + def.title + ' full screen');
 		exp.onclick = function () { toggleExpand(def.id); };
 		tools.appendChild(exp);
 		head.appendChild(tools);
 		card.appendChild(head);
+		var body = el('div', 'card-body');
 		var chartEl = el('div', 'chart');
-		card.appendChild(chartEl);
+		body.appendChild(chartEl);
 		var legend = el('div', 'legend');
-		card.appendChild(legend);
-		state.charts[def.id] = { def: def, card: card, el: chartEl, chips: chipsEl, unit: unitEl, legend: legend, u: null, legendItems: [] };
+		body.appendChild(legend);
+		var statEl = el('div', 'statline');
+		body.appendChild(statEl);
+		card.appendChild(body);
+		state.charts[def.id] = { def: def, card: card, el: chartEl, now: nowEl, unit: unitEl, legend: legend, stat: statEl, u: null, legendItems: [] };
 		return card;
 	}
 
@@ -1050,8 +1088,8 @@
 	}
 
 	function chartHeight(c) {
-		if (expanded && expanded.c === c) return Math.max(260, c.card.clientHeight - 120 - c.legend.offsetHeight);
-		return c.def.height || 220;
+		if (expanded && expanded.c === c) return Math.max(260, c.card.clientHeight - 150 - c.legend.offsetHeight);
+		return c.def.height || 210;
 	}
 	function resizeChart(c) {
 		if (!c || !c.u) return;
@@ -1070,13 +1108,10 @@
 		openAnchor = anchor;
 		anchor.setAttribute('aria-expanded', 'true');
 		var r = anchor.getBoundingClientRect();
-		var pw = pop.offsetWidth, ph = pop.offsetHeight;
-		var x = align === 'right' ? r.right - pw : align === 'center' ? r.left + r.width / 2 - pw / 2 : r.left;
-		x = Math.max(8, Math.min(x, window.innerWidth - pw - 8));
-		var y = r.bottom + 8;
-		if (y + ph > window.innerHeight - 8 && r.top - ph - 8 > 8) y = r.top - ph - 8;
-		pop.style.left = x + 'px';
-		pop.style.top = Math.max(8, y) + 'px';
+		var pw = pop.offsetWidth;
+		var x = align === 'right' ? r.right - pw : r.left + r.width / 2 - pw / 2;
+		pop.style.left = Math.max(8, Math.min(x, window.innerWidth - pw - 8)) + 'px';
+		pop.style.top = (r.bottom + 6) + 'px';
 	}
 	function closePop() {
 		if (!openPopEl) return;
@@ -1090,17 +1125,9 @@
 	document.addEventListener('keydown', function (e) {
 		if (e.key !== 'Escape') return;
 		if (openPopEl) closePop();
+		else if (!$('drawer').hidden) closeInfo();
 		else if (expanded) toggleExpand(expanded.c.def.id);
 	});
-	window.addEventListener('scroll', function () {
-		if (openPopEl && openPopEl.id === 'info-pop') closePop();
-	}, { passive: true });
-
-	function tierFor(seconds) {
-		var tiers = tiersFinestFirst();
-		for (var i = 0; i < tiers.length; i++) if (tiers[i].span * 1.01 >= seconds) return tiers[i];
-		return tiers[tiers.length - 1];
-	}
 
 	function openRange() {
 		var pop = $('range-pop');
@@ -1111,7 +1138,7 @@
 			g[1].forEach(function (p) {
 				var secs = parseDuration(p[0]);
 				var t = secs === 'all' ? tiersFinestFirst().slice(-1)[0] : tierFor(secs);
-				var detail = secs === 'all' ? 'full history' : t ? fmtStep(t.step) + ' detail' : '';
+				var detail = t ? fmtStep(t.step) : '';
 				html += '<button class="preset' + (state.preset === p[0] ? ' on' : '') + '" data-key="' + p[0] + '"><span>' + esc(p[1]) + '</span><span class="d">' + esc(detail) + '</span></button>';
 			});
 			html += '</div>';
@@ -1119,10 +1146,9 @@
 		html += '</div><form class="custom" id="custom-form"><h4>Custom range</h4>' +
 			'<label class="field">From<input type="datetime-local" id="custom-from" required></label>' +
 			'<label class="field">To<input type="datetime-local" id="custom-to" required></label>' +
-			'<button class="btn primary" type="submit">Show</button>' +
-			'<p class="res-note">Detail is highest for recent data: every minute for 2 days, every 3 minutes for 8 days, every 15 minutes for a month, then gradually coarser for older data.</p></form>';
+			'<button class="btn primary" type="submit">Apply</button></form>';
 		pop.innerHTML = html;
-		Array.prototype.forEach.call(pop.querySelectorAll('.preset'), function (b) {
+		each(pop.querySelectorAll('.preset'), function (b) {
 			b.onclick = function () { closePop(); setPreset(b.dataset.key); };
 		});
 		$('custom-from').value = toLocalInput(state.from);
@@ -1137,33 +1163,27 @@
 			zoomTo(f, t);
 		};
 		openPop(pop, $('btn-range'), 'center');
-	}
-
-	function seg(name, options, current) {
-		return '<div class="seg" data-name="' + name + '">' + options.map(function (o) {
-			return '<button type="button" data-val="' + o[0] + '" class="' + (String(current) === String(o[0]) ? 'on' : '') + '">' + esc(o[1]) + '</button>';
-		}).join('') + '</div>';
+		var on = pop.querySelector('.preset.on') || pop.querySelector('.preset');
+		if (on) on.focus({ preventScroll: true });
 	}
 
 	function openSettings() {
 		var pop = $('settings-pop');
 		if (openPopEl === pop) { closePop(); return; }
 		var classic = cfg().classic_url || '/graphs1090/';
+		var segHtml = '<div class="seg" role="radiogroup" aria-label="Smoothing">' + [['off', 'Off'], ['light', 'Light'], ['strong', 'Strong']].map(function (o) {
+			return '<button type="button" role="radio" data-val="' + o[0] + '" aria-checked="' + (settings.smooth === o[0]) + '">' + o[1] + '</button>';
+		}).join('') + '</div>';
 		pop.innerHTML =
-			'<div class="set-row"><div class="lbl">Theme</div>' + seg('theme', [['system', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']], settings.theme) + '</div>' +
-			'<div class="set-row"><div class="lbl">Smoothing</div>' + seg('smooth', [['off', 'Off'], ['light', 'Light'], ['strong', 'Strong']], settings.smooth) +
-			'<div class="help">Averages out minute-to-minute jitter so trends are easier to read. Tooltips then show the smoothed values; summary numbers always use the real data.</div></div>' +
-			'<div class="set-row"><div class="lbl">Layout</div>' + seg('oneCol', [['false', 'Two columns'], ['true', 'One column']], settings.oneCol) + '</div>' +
-			'<div class="set-row"><label class="switch">Show detailed lines by default<input type="checkbox" id="set-adv"' + (settings.showAdv ? ' checked' : '') + '></label>' +
-			'<div class="help">Some charts hide rarely needed lines (such as closest distance) until you click them in the legend.</div>' +
-			'<div style="margin-top:8px"><button class="link-btn" id="set-reset">Reset shown / hidden lines</button></div></div>' +
-			'<div class="set-row"><a href="' + esc(classic) + '">Open the classic graphs1090 page →</a></div>';
-		Array.prototype.forEach.call(pop.querySelectorAll('.seg'), function (s) {
-			s.onclick = function (e) {
-				var b = e.target.closest('button');
-				if (!b) return;
-				Array.prototype.forEach.call(s.children, function (c) { c.classList.toggle('on', c === b); });
-				applySetting(s.dataset.name, b.dataset.val);
+			'<div class="set-row"><span class="lbl">Smoothing</span>' + segHtml + '</div>' +
+			'<div class="set-row"><span class="lbl">Show all lines</span><label class="switch"><input type="checkbox" id="set-adv"' + (settings.showAdv ? ' checked' : '') + ' aria-label="Show all lines"><span></span></label></div>' +
+			'<div class="set-row"><button class="btn ghost sm" id="set-reset">Reset hidden lines</button><a href="' + esc(classic) + '">Classic graphs</a></div>';
+		each(pop.querySelectorAll('.seg button'), function (b) {
+			b.onclick = function () {
+				each(pop.querySelectorAll('.seg button'), function (c) { c.setAttribute('aria-checked', String(c === b)); });
+				settings.smooth = b.dataset.val;
+				save('g1090ui-smooth2', settings.smooth);
+				render();
 			};
 		});
 		$('set-adv').onchange = function (e) { settings.showAdv = e.target.checked; save('g1090ui-adv', settings.showAdv); render(); };
@@ -1171,42 +1191,20 @@
 		openPop(pop, $('btn-settings'), 'right');
 	}
 
-	function applyTheme() {
-		var root = document.documentElement;
-		if (settings.theme === 'light' || settings.theme === 'dark') root.setAttribute('data-theme', settings.theme);
-		else if (cfg().colorscheme === 'dark' && settings.theme === 'system' && !load('g1090ui-theme', null, true)) root.setAttribute('data-theme', 'dark');
-		else root.removeAttribute('data-theme');
-	}
+	// ---- info side panel: always fully on screen, scrolls on its own
 
-	function applySetting(name, val) {
-		if (name === 'theme') {
-			settings.theme = val;
-			save('g1090ui-theme', val, true);
-			applyTheme();
-			render();
-		} else if (name === 'smooth') {
-			settings.smooth = val;
-			save('g1090ui-smooth', val);
-			render();
-		} else if (name === 'oneCol') {
-			settings.oneCol = val === 'true';
-			save('g1090ui-onecol', settings.oneCol);
-			document.body.classList.toggle('one-col', settings.oneCol);
-			requestAnimationFrame(function () { Object.keys(state.charts).forEach(function (id) { resizeChart(state.charts[id]); }); });
-		}
-	}
-
-	function openInfo(def, anchor) {
-		var pop = $('info-pop');
-		if (openPopEl === pop && openAnchor === anchor) { closePop(); return; }
+	var infoReturn = null;
+	function openInfo(def) {
 		var c = state.charts[def.id];
-		var html = '<h3>' + esc(def.title) + '</h3><p>' + esc(def.info || '') + '</p>';
-		if (def.tip) html += '<div class="tip">' + esc(def.tip) + '</div>';
+		infoReturn = document.activeElement;
+		$('drawer-title').textContent = def.title;
+		var html = '<p>' + esc(def.info || '') + '</p>';
+		if (def.note) html += '<div class="note">' + esc(def.note) + '</div>';
 		if (c && c.legendItems.length) {
-			html += '<h4>What the lines mean</h4><ul>';
+			html += '<h4>Lines</h4><ul>';
 			c.legendItems.forEach(function (it) {
-				html += '<li><span class="sw" style="background:' + it.color + '"></span><span><b>' + esc(it.label) + '</b>' +
-					(it.desc ? ' <span class="t">— ' + esc(it.desc) + '</span>' : '') + '</span></li>';
+				html += '<li><span class="sw" style="background:' + it.color + '"></span><span><span class="n">' + esc(it.label) + '</span>' +
+					(it.desc ? '<br><span class="t">' + esc(it.desc) + '</span>' : '') + '</span></li>';
 			});
 			html += '</ul>';
 		}
@@ -1223,11 +1221,17 @@
 			html += '</ul>';
 			if (def.calc) html += '<div class="src calc">' + esc(def.calc) + '</div>';
 		}
-		var smooth = settings.smooth === 'off' ? 'off' : settings.smooth;
-		html += '<div class="meta-line">collectd RRD files in <code>' + esc(state.manifest.db || '') + '</code>, read by graphs1090-ui. ' +
-			'Showing ' + fmtStep(state.step) + ' data points · smoothing ' + smooth + '.</div>';
-		pop.innerHTML = html;
-		openPop(pop, anchor, 'left');
+		$('drawer-body').innerHTML = html;
+		$('drawer-body').scrollTop = 0;
+		$('drawer-foot').textContent = (state.manifest.db || '') + ' · ' + fmtStep(state.step) + ' resolution · smoothing ' + settings.smooth;
+		$('drawer').hidden = false;
+		$('drawer-bd').hidden = false;
+		$('drawer-close').focus({ preventScroll: true });
+	}
+	function closeInfo() {
+		$('drawer').hidden = true;
+		$('drawer-bd').hidden = true;
+		if (infoReturn && infoReturn.focus) infoReturn.focus({ preventScroll: true });
 	}
 
 	// ------------------------------------------------------------ uPlot
@@ -1247,15 +1251,14 @@
 					if (hoverChart !== u) return;
 					var idx = u.cursor.idx;
 					if (idx == null || u.cursor.left < 0) { hide(); return; }
-					var t = u.data[0][idx];
-					var html = '<div class="t">' + esc(fmtTime(t, { year: state.to - state.from > 300 * DAY })) + '</div>';
+					var html = '<div class="t">' + esc(fmtTime(u.data[0][idx], { year: state.to - state.from > 300 * DAY })) + '</div>';
 					meta.rows.forEach(function (r) {
 						if (!u.series[r.idx].show) return;
 						var val;
 						if (r.band) {
 							var lo = r.lo[idx], hi = r.hi[idx];
 							if (lo == null || hi == null) return;
-							val = meta.tip(lo) + ' – ' + meta.tip(hi);
+							val = meta.tip(lo) + ' - ' + meta.tip(hi);
 						} else {
 							var v = r.raw ? r.raw[idx] : u.data[r.idx][idx];
 							if (v == null) return;
@@ -1267,9 +1270,9 @@
 					tooltip.innerHTML = html;
 					tooltip.hidden = false;
 					var rect = u.over.getBoundingClientRect();
-					var x = rect.left + u.cursor.left + 16, y = rect.top + u.cursor.top + 12;
+					var x = rect.left + u.cursor.left + 14, y = rect.top + u.cursor.top + 12;
 					var tw = tooltip.offsetWidth, th = tooltip.offsetHeight;
-					if (x + tw > window.innerWidth - 8) x = rect.left + u.cursor.left - tw - 16;
+					if (x + tw > window.innerWidth - 8) x = rect.left + u.cursor.left - tw - 14;
 					if (y + th > window.innerHeight - 8) y = window.innerHeight - th - 8;
 					tooltip.style.left = Math.max(8, x) + 'px';
 					tooltip.style.top = Math.max(8, y) + 'px';
@@ -1289,22 +1292,19 @@
 			return [c.min != null ? c.min : lo - pad, c.max != null ? c.max : hi + pad];
 		};
 	}
-
 	function gradFill(color) {
 		return function (u) {
 			var g = u.ctx.createLinearGradient(0, u.bbox.top, 0, u.bbox.top + u.bbox.height);
-			g.addColorStop(0, alpha(color, 0.26));
-			g.addColorStop(1, alpha(color, 0.02));
+			g.addColorStop(0, alpha(color, 0.22));
+			g.addColorStop(1, alpha(color, 0.01));
 			return g;
 		};
 	}
-
 	function smoothHalf(n) {
 		if (settings.smooth === 'light') return Math.round(n / 300);
 		if (settings.smooth === 'strong') return Math.round(n / 90);
 		return 0;
 	}
-
 	function isVisible(chartId, label, adv) {
 		var v = state.vis[chartId];
 		if (v && label in v) return v[label];
@@ -1313,20 +1313,28 @@
 
 	function drawChart(c, view, ctx) {
 		var spec = c.def.build(view, ctx);
-		var grid = cssVar('--grid'), muted = cssVar('--muted');
+		var grid = cssVar('--grid'), dim = cssVar('--dim');
 		var fmt = spec.fmt || function (x) { return fmtNum(x); };
 		var tip = spec.tip || fmt;
 		var half = smoothHalf(view.x.length);
 		var sm = function (a, skip) { return skip ? a : smoothArr(a, half); };
 		var spline = half > 0 && uPlot.paths && uPlot.paths.spline ? uPlot.paths.spline() : null;
 
-		// summary chips
-		c.chips.innerHTML = (spec.chips || []).map(function (ch) {
-			return '<div class="chip"><span class="k">' + esc(ch[0]) + '</span><span class="v">' + esc(ch[1]) +
-				(ch[2] ? '<small>' + esc(ch[2]) + '</small>' : '') + '</span></div>';
-		}).join('');
-		if (c.def.id === 'range' || c.def.id === 'uat_range') c.unit.textContent = rangeUnit().u === 'nm' ? 'nautical miles' : rangeUnit().u === 'mi' ? 'miles' : 'kilometres';
-		if (c.def.id === 'temp') c.unit.textContent = tempUnit() === '°F' ? 'degrees Fahrenheit' : 'degrees Celsius';
+		// header: unit, and the current value unless a stat tile already shows it
+		if (c.def.id === 'range' || c.def.id === 'uat_range') c.unit.textContent = rangeUnit().name;
+		else if (c.def.id === 'temp') c.unit.textContent = tempUnit() === '°F' ? 'degrees Fahrenheit' : 'degrees Celsius';
+		var st = spec.stat || { items: [] };
+		if (!c.def.kpi && st.now != null && st.now !== '-') {
+			c.now.innerHTML = esc(st.now) + '<small>' + esc(st.nowUnit || st.unit || '') + '</small>';
+			c.now.hidden = false;
+		} else c.now.hidden = true;
+		c.card.classList.toggle('warn', st.status === 'warn');
+		c.card.classList.toggle('crit', st.status === 'crit');
+
+		// stat line under the chart
+		c.stat.innerHTML = st.items.map(function (it) { return esc(it[0]) + ' <b>' + esc(it[1]) + '</b>'; }).join(' · ') +
+			(st.unit ? ' <span>' + esc(st.unit) + '</span>' : '');
+		c.stat.hidden = !st.items.length;
 
 		var data = [view.x], series = [{}], bands = [], rows = [], legendItems = [];
 		(spec.bands || []).forEach(function (b) {
@@ -1348,12 +1356,12 @@
 			var show = isVisible(c.def.id, l.label, l.adv);
 			var s = { label: l.label, stroke: l.color, width: l.width || 1.5, points: { show: false }, show: show };
 			if (l.dash) s.dash = l.dash;
-			if (l.solid) { s.fill = tint(l.color, l.a || 0.78); s.width = 1; s.stroke = tint(l.color, Math.min(1, (l.a || 0.78) + 0.2)); }
+			if (l.solid) { s.fill = tint(l.color, l.a || 0.75); s.width = 1; s.stroke = tint(l.color, Math.min(1, (l.a || 0.75) + 0.2)); }
 			else if (l.grad) s.fill = gradFill(l.color);
 			else if (l.fill) s.fill = alpha(l.color, l.fill);
 			if (spline && !l.nosmooth) s.paths = spline;
 			series.push(s);
-			var col = l.solid ? tint(l.color, l.a || 0.78) : l.color;
+			var col = l.solid ? tint(l.color, l.a || 0.75) : l.color;
 			rows.push({ idx: idx, raw: l.raw ? sm(l.raw, l.nosmooth) : null, label: l.label, color: col });
 			legendItems.push({ label: l.label, idxs: [idx], color: col, desc: l.desc, show: show, dash: !!l.dash });
 		});
@@ -1363,10 +1371,11 @@
 		c.el.innerHTML = '';
 		c.legend.innerHTML = '';
 		if (data.length < 2 || !view.x.length) {
-			c.el.appendChild(el('div', 'empty', 'No data for this time range'));
+			c.el.appendChild(el('div', 'empty', 'No samples in this range yet'));
 			return;
 		}
 
+		var axisFont = '11px ' + cssVar('--mono');
 		var opts = {
 			width: c.el.clientWidth || 600,
 			height: chartHeight(c),
@@ -1380,10 +1389,10 @@
 			select: { show: true },
 			scales: { x: { time: true }, y: { range: yRange(spec.y || {}) } },
 			axes: [
-				{ stroke: muted, grid: { stroke: grid, width: 1 }, ticks: { show: false }, space: 80, font: '11px system-ui, sans-serif', gap: 6 },
+				{ stroke: dim, grid: { show: false }, ticks: { show: false }, space: 90, font: axisFont, gap: 6 },
 				{
-					stroke: muted, grid: { stroke: grid, width: 1 }, ticks: { show: false }, size: 52, space: 34, gap: 6,
-					font: '11px system-ui, sans-serif',
+					stroke: dim, grid: { stroke: grid, width: 1 }, ticks: { show: false }, size: 50, space: 48, gap: 6,
+					font: axisFont,
 					values: function (u, vals) { return vals.map(fmt); },
 					incrs: spec.bytes ? BYTE_INCRS : undefined,
 				},
@@ -1402,11 +1411,13 @@
 		};
 		c.u = new uPlot(opts, data, c.el);
 
-		legendItems.forEach(function (it) {
+		// legend only when there is more than one series
+		if (legendItems.length > 1) legendItems.forEach(function (it) {
 			var b = el('button', 'lg' + (it.show ? '' : ' off'));
 			b.type = 'button';
+			b.setAttribute('aria-pressed', String(it.show));
 			b.innerHTML = '<span class="sw" style="background:' + (it.dash ? 'repeating-linear-gradient(90deg,' + it.color + ' 0 3px,transparent 3px 5px)' : it.color) + '"></span>' + esc(it.label);
-			b.title = (it.desc ? it.desc + '\n' : '') + 'Click to ' + (it.show ? 'hide' : 'show');
+			b.title = it.desc || it.label;
 			b.onclick = function () {
 				var show = b.classList.contains('off');
 				var v = state.vis[c.def.id] = state.vis[c.def.id] || {};
@@ -1414,11 +1425,12 @@
 				save('g1090ui-vis', state.vis);
 				it.show = show;
 				b.classList.toggle('off', !show);
-				b.title = (it.desc ? it.desc + '\n' : '') + 'Click to ' + (show ? 'hide' : 'show');
+				b.setAttribute('aria-pressed', String(show));
 				it.idxs.forEach(function (i) { c.u.setSeries(i, { show: show }); });
 			};
 			c.legend.appendChild(b);
 		});
+		c.legend.hidden = legendItems.length < 2;
 		c.csv = { x: view.x, rows: rows, data: data };
 	}
 
@@ -1496,6 +1508,11 @@
 		}
 		refresh();
 	}
+	function goLive() {
+		state.preset = state.preset || durationKey(state.to - state.from);
+		state.history = [];
+		refresh();
+	}
 	function resolveRange() {
 		if (!state.preset) return;
 		var n = now(), secs = parseDuration(state.preset);
@@ -1527,39 +1544,51 @@
 		var span = state.to - state.from;
 		var yr = span > 200 * DAY || new Date(state.from * 1000).getFullYear() !== new Date().getFullYear();
 		var dateOnly = span > 20 * DAY;
-		var title, subtxt;
-		if (state.preset) {
-			title = presetLabel(state.preset);
-			subtxt = fmtTime(state.from, { year: yr, dateOnly: dateOnly }) + ' → now';
-		} else {
-			title = fmtTime(state.from, { year: yr, dateOnly: dateOnly }) + ' – ' + fmtTime(state.to, { year: yr, dateOnly: dateOnly });
-			subtxt = fmtSpan(span);
-		}
-		subtxt += ' · ' + fmtStep(state.step) + ' detail';
+		var title = state.preset ? presetLabel(state.preset)
+			: fmtTime(state.from, { year: yr, dateOnly: dateOnly }) + ' - ' + fmtTime(state.to, { year: yr, dateOnly: dateOnly });
 		$('range-title').textContent = title;
-		$('range-sub').textContent = subtxt;
+		$('range-res').textContent = fmtStep(state.step);
+		$('btn-range').title = fmtTime(state.from, { year: true }) + ' - ' + fmtTime(state.to, { year: true }) + ' · ' + fmtStep(state.step) + ' resolution';
 		$('btn-next').disabled = !!state.preset;
-		$('btn-live').classList.toggle('on', !!state.preset);
-		$('btn-live').title = state.preset ? 'Following the latest data' : 'Jump back to the latest data';
 	}
 
-	function updateStatus(ok) {
-		var dot = $('status-dot'), txt = $('status-text');
-		var updated = 0;
-		if (ok && state.manifest) (state.manifest.tiers || []).forEach(function (t) { if (t.updated > updated) updated = t.updated; });
-		if (!updated) { dot.className = 'dot error'; txt.textContent = 'No data yet'; return; }
-		var fresh = now() - updated < 600;
-		dot.className = 'dot ' + (fresh ? 'live' : 'stale');
-		txt.textContent = (fresh ? 'Live' : 'Not updating') + ' · updated ' + fmtAgo(updated);
-		txt.title = 'Last data export: ' + fmtTime(updated, { year: true });
+	// ---- live status: Live / Stale / Offline / Paused, with time since the last new data
+
+	function lastUpdate() {
+		var u = 0;
+		((state.manifest && state.manifest.tiers) || []).forEach(function (t) { if (t.updated > u) u = t.updated; });
+		return u;
+	}
+	function updateStatus() {
+		var box = $('status'), word, cls, age = '';
+		var u = lastUpdate();
+		if (document.hidden) { word = 'Paused'; cls = ''; }
+		else if (state.offline) { word = 'Offline'; cls = 'offline'; }
+		else if (!u) { word = 'No data'; cls = ''; }
+		else {
+			var a = now() - u;
+			age = fmtAge(a);
+			if (a < STALE_AFTER) { word = 'Live'; cls = 'live'; } else { word = 'Stale'; cls = 'stale'; }
+		}
+		if (!state.preset && cls === 'live') { word = 'History'; cls = ''; age = ''; }
+		box.className = 'status' + (cls ? ' ' + cls : '');
+		box.querySelector('.dot').className = 'dot' + (cls ? '' : ' ring');
+		$('status-word').textContent = word;
+		$('status-age').textContent = age;
+		box.title = (u ? 'Last data export ' + fmtTime(u, { year: true }) + '. ' : '') + (state.preset ? '' : 'Click to follow the latest data.');
 	}
 
 	function updateFooter() {
 		var m = state.manifest, classic = cfg().classic_url || '/graphs1090/';
-		$('foot').innerHTML =
-			'Data: collectd RRD files in <code>' + esc(m.db || '') + '</code>, collected by graphs1090 and read by graphs1090-ui ' + esc(m.version || '') + '.<br>' +
-			'Units, title and colour scheme come from <code>/etc/default/graphs1090</code>; page settings from <code>/etc/default/graphs1090-ui</code>.<br>' +
-			'Showing ' + fmtStep(state.step) + ' data points. <a href="' + esc(classic) + '">Classic graphs1090 page</a>';
+		var u = lastUpdate();
+		var parts = [
+			'graphs1090-ui ' + esc(m.version || ''),
+			esc(m.db || ''),
+			u ? 'updated ' + esc(fmtClock(u)) : 'not updated yet',
+			esc(fmtStep(state.step)) + ' resolution',
+			'<a href="' + esc(classic) + '">classic graphs</a>',
+		];
+		$('foot').innerHTML = parts.map(function (p) { return '<span>' + p + '</span>'; }).join('');
 	}
 
 	// ------------------------------------------------------------ main render
@@ -1575,9 +1604,8 @@
 
 	function render() {
 		var token = ++renderToken;
-		var tier = pickTier(state.from);
+		var tier = tierFor(now() - state.from);
 		if (!tier) return;
-		state.tier = tier;
 		state.step = tier.step;
 		updateRangeUi();
 		var groups = Object.keys(state.manifest.groups || {});
@@ -1594,10 +1622,11 @@
 			if (first) state.step = first.step;
 			if (state.preset === 'all' && views.adsb) trimToData(views.adsb);
 			Object.keys(views).forEach(function (g) { views[g] = makeView(views[g], state.from, state.to); });
+			$('loading').hidden = true;
 			updateRangeUi();
-			updateStatus(true);
+			updateStatus();
 			updateFooter();
-			renderKpis(views);
+			renderTiles(views);
 			var ctx = { d8: d8, overlayOn: wantOverlay, hasAirspy: !!(views.adsb && views.adsb.has('cpu_airspy')) };
 			Object.keys(state.charts).forEach(function (id) {
 				var c = state.charts[id];
@@ -1607,13 +1636,13 @@
 				try { drawChart(c, v, ctx); }
 				catch (e) {
 					console.error('chart ' + id, e);
-					c.el.innerHTML = '<div class="empty">Could not draw this chart</div>';
+					c.el.innerHTML = '<div class="empty">This chart could not be drawn</div>';
 				}
 			});
-			showNotice(null);
+			showBanner(null);
 		}).catch(function (e) {
 			console.error(e);
-			showNotice('Could not load the graph data: ' + esc(e.message));
+			showBanner('Could not load graph data.', esc(e.message));
 		});
 	}
 
@@ -1627,10 +1656,10 @@
 		if (first < data.n) state.from = Math.max(state.from, data.start + (first - 1) * data.step);
 	}
 
-	function showNotice(html) {
-		var n = $('notice');
-		n.hidden = !html;
-		if (html) n.innerHTML = html;
+	function showBanner(title, detail) {
+		var b = $('banner');
+		b.hidden = !title;
+		if (title) b.innerHTML = icon('alert') + '<div><b>' + esc(title) + '</b>' + (detail ? ' ' + detail : '') + '</div>';
 	}
 
 	// ------------------------------------------------------------ controls
@@ -1640,50 +1669,65 @@
 		return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
 	}
 
+	function isLight() { return document.documentElement.getAttribute('data-theme') === 'light'; }
+	function updateThemeIcon() {
+		$('theme-icon').innerHTML = isLight() ? ICONS.moon : ICONS.sun;
+		$('btn-theme').title = isLight() ? 'Dark theme' : 'Light theme';
+	}
+
 	function bindControls() {
 		$('btn-prev').onclick = function () { shift(-1); };
 		$('btn-next').onclick = function () { shift(1); };
-		$('btn-live').onclick = function () {
-			state.preset = state.preset || durationKey(state.to - state.from);
-			state.history = [];
-			refresh();
-		};
+		$('status').onclick = goLive;
 		$('btn-range').onclick = function (e) { e.stopPropagation(); openRange(); };
 		$('btn-settings').onclick = function (e) { e.stopPropagation(); openSettings(); };
-		document.body.classList.toggle('one-col', !!settings.oneCol);
+		$('btn-theme').onclick = function () {
+			var light = !isLight();
+			if (light) document.documentElement.setAttribute('data-theme', 'light');
+			else document.documentElement.removeAttribute('data-theme');
+			try { localStorage.setItem('g1090ui-theme', light ? 'light' : 'dark'); } catch (e) {}
+			updateThemeIcon();
+			if (state.manifest) render();
+		};
+		$('drawer-close').onclick = closeInfo;
+		$('drawer-bd').onclick = closeInfo;
+		updateThemeIcon();
 		var rt;
 		window.addEventListener('resize', function () {
 			clearTimeout(rt);
 			rt = setTimeout(function () { Object.keys(state.charts).forEach(function (id) { resizeChart(state.charts[id]); }); }, 100);
 		});
 		document.addEventListener('visibilitychange', function () {
-			if (!document.hidden && state.preset) poll();
+			updateStatus();
+			if (!document.hidden) poll();
 		});
-		if (window.matchMedia) {
-			matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () { if (settings.theme === 'system') render(); });
-		}
 	}
 
 	function poll() {
 		if (document.hidden || !state.manifest) return;
 		getJSON('manifest.json').then(function (m) {
+			var wasOffline = state.offline;
+			state.offline = false;
 			state.manifest = m;
-			if (state.preset) refresh(); else updateStatus(true);
-		}).catch(function () { updateStatus(false); });
+			if (state.preset || wasOffline) refresh(); else updateStatus();
+		}).catch(function () {
+			state.offline = true;
+			updateStatus();
+		});
 	}
 
 	function init() {
 		getJSON('manifest.json').then(function (m) {
+			state.offline = false;
 			state.manifest = m;
 			var c = cfg();
 			if (c.title) document.title = c.title;
 			if (c.header) $('page-header').textContent = c.header;
-			$('classic-link').href = c.classic_url || '/graphs1090/';
-			applyTheme();
 			if (!tiersFinestFirst().length) {
-				updateStatus(false);
-				showNotice('graphs1090-ui is running but has not exported any data yet. ' +
-					(Object.keys(m.groups || {}).length ? 'The first export takes up to a minute.' : 'No graphs1090 data was found in <code>' + esc(m.db || '') + '</code>. Is graphs1090 installed and collectd running?'));
+				updateStatus();
+				$('loading').hidden = true;
+				if (Object.keys(m.groups || {}).length) showBanner('No samples yet.', 'The first export finishes within a minute.');
+				else showBanner('No graphs1090 data found.', 'Looked in <code>' + esc(m.db || '') + '</code>. Set <code>RRD_DIR</code> in <code>/etc/default/graphs1090-ui</code> if graphs1090 runs in Docker.');
 				state.manifest = null;
 				setTimeout(init, 20000);
 				return;
@@ -1691,9 +1735,11 @@
 			buildLayout();
 			refresh();
 		}).catch(function () {
-			updateStatus(false);
-			showNotice('Could not reach the graphs1090-ui data. Check that the service is running: <code>sudo systemctl status graphs1090-ui</code>');
-			setTimeout(init, 20000);
+			state.offline = true;
+			updateStatus();
+			$('loading').hidden = true;
+			showBanner('Offline.', 'Could not reach the graphs1090-ui service. Retrying...');
+			setTimeout(init, 10000);
 		});
 	}
 
@@ -1701,5 +1747,5 @@
 	readUrl();
 	init();
 	setInterval(poll, 30000);
-	setInterval(function () { if (state.manifest) updateStatus(true); }, 15000);
+	setInterval(function () { if (!document.hidden) updateStatus(); }, 1000);
 })();
