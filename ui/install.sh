@@ -94,14 +94,18 @@ if command -v lighttpd &>/dev/null; then
 fi
 
 # ---- checks and summary
-DB=/var/lib/collectd/rrd
-[[ -d /run/collectd/localhost ]] && DB=/run/collectd
+DB=""
+for d in /run/collectd /var/lib/collectd/rrd /run/adsb-feeder-ultrafeeder/collectd \
+         /opt/adsb/config/ultrafeeder/graphs1090/rrd /opt/adsb/ultrafeeder/graphs1090/rrd /opt/adsb/ultrafeeder/collectd/rrd; do
+    if [[ -d "$d/localhost" ]]; then DB="$d"; break; fi
+done
 ip="$(ip route get 1.2.3.4 2>/dev/null | grep -m1 -o -P 'src \K[0-9.]*' || hostname -I | awk '{print $1}')"
 port="$(grep -E '^HTTP_PORT=' /etc/default/graphs1090-ui | tail -1 | cut -d= -f2 | tr -d '"'"'"' ')"
 
 echo "------------------"
-if [[ ! -d "$DB/localhost" ]]; then
-    echo "WARNING: no collectd data found in $DB/localhost."
+if [[ -z "$DB" ]]; then
+    echo "WARNING: no collectd data found (looked in /run/collectd, /var/lib/collectd/rrd and the ultrafeeder / adsb.im folders)."
+    echo "If graphs1090 runs in Docker, set RRD_DIR in /etc/default/graphs1090-ui to the host folder of its /var/lib/collectd/rrd."
     echo "graphs1090-ui shows the data graphs1090 collects, install graphs1090 first:"
     echo '  sudo bash -c "$(curl -L -o - https://github.com/wiedehopf/graphs1090/raw/master/install.sh)"'
     echo "------------------"

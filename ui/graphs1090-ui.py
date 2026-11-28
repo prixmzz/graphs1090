@@ -88,12 +88,31 @@ def data_dir(cfg):
     return cfg.get("DATA_DIR") or "/run/graphs1090-ui"
 
 
+# where collectd keeps the RRDs: a normal graphs1090 install first, then the
+# host folders the ultrafeeder / adsb.im containers map their data to.
+# Live copies in /run are preferred over the periodically saved ones on disk.
+RRD_CANDIDATES = [
+    "/run/collectd",
+    "/var/lib/collectd/rrd",
+    "/run/adsb-feeder-ultrafeeder/collectd",
+    "/opt/adsb/config/ultrafeeder/graphs1090/rrd",
+    "/opt/adsb/ultrafeeder/graphs1090/rrd",
+    "/opt/adsb/ultrafeeder/collectd/rrd",
+]
+
+
 def db_dir(cfg):
     if cfg.get("RRD_DIR"):
         return cfg["RRD_DIR"]
-    # same autodetection as graphs1090.sh
-    if os.path.isdir("/run/collectd/localhost"):
-        return "/run/collectd"
+    candidates = list(RRD_CANDIDATES)
+    if cfg.get("DB"):
+        candidates.insert(1, cfg["DB"])
+    for d in candidates:
+        if os.path.isdir(os.path.join(d, "localhost", "dump1090-localhost")):
+            return d
+    for d in candidates:
+        if os.path.isdir(os.path.join(d, "localhost")):
+            return d
     return cfg.get("DB") or "/var/lib/collectd/rrd"
 
 
