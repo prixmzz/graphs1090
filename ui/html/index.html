@@ -26,20 +26,13 @@
 				<span class="brand-name" id="page-header">Performance graphs</span>
 			</div>
 
-			<div class="range" role="group" aria-label="Time range">
-				<button class="icon-btn" id="btn-prev" title="Earlier" aria-label="Show earlier">
-					<svg class="i" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
-				</button>
-				<button class="range-btn" id="btn-range" aria-haspopup="dialog" aria-expanded="false" title="Choose time range">
-					<svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
-					<span class="range-title" id="range-title">Last 24 hours</span>
-					<span class="range-res" id="range-res"></span>
-					<svg class="i chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
-				</button>
-				<button class="icon-btn" id="btn-next" title="Later" aria-label="Show later">
-					<svg class="i" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
-				</button>
-			</div>
+			<nav class="tabs" id="tabs" role="tablist" aria-label="Pages"></nav>
+
+			<button class="range-btn" id="btn-range" aria-haspopup="menu" aria-expanded="false" title="Time range">
+				<svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+				<span class="range-title" id="range-title">Last 24 hours</span>
+				<svg class="i chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+			</button>
 
 			<button class="status" id="status" title="Jump back to the latest data" aria-live="polite">
 				<span class="dot ring"></span><span id="status-word">Loading</span><span class="t" id="status-age"></span>
@@ -56,13 +49,28 @@
 	<main id="main">
 		<div class="banner" id="banner" role="status" hidden></div>
 		<div class="loading" id="loading">Loading graphs...</div>
-		<section class="tiles" id="tiles" aria-label="Summary"></section>
-		<nav class="toc" id="toc" aria-label="Sections"></nav>
-		<div id="sections"></div>
+		<div class="tab" id="tab-overview" role="tabpanel">
+			<section class="tiles" id="tiles" aria-label="Summary"></section>
+			<section class="today" id="today" aria-label="Today" hidden></section>
+			<div id="overview-sections"></div>
+			<div class="grid" id="ov-tables"></div>
+		</div>
+		<div class="tab" id="tab-graphs" role="tabpanel" hidden>
+			<nav class="toc" id="toc" aria-label="Sections"></nav>
+			<div id="graphs-sections"></div>
+		</div>
+		<div class="tab" id="tab-aircraft" role="tabpanel" hidden>
+			<div class="ac-head" id="ac-head"></div>
+			<section class="tiles" id="ac-tiles" aria-label="Aircraft totals"></section>
+			<div class="grid ac-grid" id="ac-grid"></div>
+		</div>
+		<div class="tab" id="tab-system" role="tabpanel" hidden>
+			<div id="system-sections"></div>
+		</div>
 	</main>
 	<footer class="foot" id="foot"></footer>
 
-	<div class="pop" id="range-pop" role="dialog" aria-label="Time range" hidden></div>
+	<div class="pop" id="range-pop" role="menu" aria-label="Time range" hidden></div>
 	<div class="pop" id="settings-pop" role="dialog" aria-label="View options" hidden></div>
 	<div class="drawer-bd" id="drawer-bd" hidden></div>
 	<aside class="drawer" id="drawer" role="dialog" aria-labelledby="drawer-title" hidden>

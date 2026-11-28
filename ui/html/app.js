@@ -22,7 +22,7 @@
 	var settings = {
 		smooth: load('g1090ui-smooth2', 'off'),
 		showAdv: load('g1090ui-adv', false),
-		overlay: load('g1090ui-overlay', true),
+		compare: load('g1090ui-compare', 'off'),
 	};
 
 	var state = {
@@ -36,6 +36,9 @@
 		collapsed: load('g1090ui-collapsed', {}),
 		step: 60,
 		offline: false,
+		tab: 'overview',
+		stats: null,
+		acWindow: load('g1090ui-acwin', 'today'),
 	};
 
 	// ------------------------------------------------------------ icons (Lucide, ISC licence)
@@ -64,6 +67,19 @@
 		moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
 		alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/>',
 		waves: '<path d="M2 6c.6.5 1.2 1 2.5 1C7 7 7 5 9.5 5c2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1M2 12c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1M2 18c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/>',
+		tag: '<path d="M12.59 2.59A2 2 0 0 0 11.17 2H4a2 2 0 0 0-2 2v7.17a2 2 0 0 0 .59 1.41l8.7 8.7a2.43 2.43 0 0 0 3.42 0l6.58-6.58a2.43 2.43 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5"/>',
+		trophy: '<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6M18 9h1.5a2.5 2.5 0 0 0 0-5H18M4 22h16M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>',
+		repeat: '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
+		sparkles: '<path d="M9.94 14.06 4 20M12 2l1.8 4.6L18.4 8.4l-4.6 1.8L12 14.8l-1.8-4.6L5.6 8.4l4.6-1.8z"/><path d="M20 14v4M22 16h-4"/>',
+		shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
+		mountain: '<path d="m8 3 4 8 5-5 5 15H2L8 3z"/>',
+		zap: '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
+		calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+		clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+		compass: '<circle cx="12" cy="12" r="10"/><path d="m16.24 7.76-2.12 6.36-6.36 2.12 2.12-6.36z"/>',
+		list: '<path d="M3 12h.01M3 18h.01M3 6h.01M8 12h13M8 18h13M8 6h13"/>',
+		grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/>',
+		building: '<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01"/>',
 		server: '<rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><path d="M6 6h.01M6 18h.01"/>',
 	};
 	function icon(name, cls) {
@@ -407,42 +423,16 @@
 		};
 	}
 
-	function weekOverlay(x, d8) {
-		if (!d8) return null;
-		var msg = addnan(d8.cols.msg_local, d8.cols.msg_remote);
-		if (!msg) return null;
-		var avg = [], lo = [], hi = [], seen = false;
-		for (var i = 0; i < x.length; i++) {
-			var s = 0, n = 0, mn = null, mx = null;
-			for (var k = 1; k <= 7; k++) {
-				var j = Math.round((x[i] - k * DAY - d8.start) / d8.step);
-				var val = j >= 0 && j < d8.n ? msg[j] : null;
-				if (val == null) continue;
-				s += val; n++;
-				if (mn == null || val < mn) mn = val;
-				if (mx == null || val > mx) mx = val;
-			}
-			if (n >= 3) { avg.push(s / n); lo.push(mn); hi.push(mx); seen = true; }
-			else { avg.push(null); lo.push(null); hi.push(null); }
-		}
-		return seen ? { avg: avg, lo: lo, hi: hi } : null;
-	}
-
 	function messagesChart(v, ctx) {
 		var msgs = addnan(v.col('msg_local'), v.col('msg_remote'));
-		var lines = [], bands = [];
-		var wk = ctx.overlayOn ? weekOverlay(v.x, ctx.d8) : null;
-		if (wk) {
-			bands.push({ label: 'Last 7 days range', color: N(), hi: wk.hi, lo: wk.lo, a: 0.14, desc: 'Lowest to highest rate at this time of day over the previous 7 days.' });
-			lines.push({ label: 'Last 7 days average', color: N(), data: wk.avg, dash: [5, 4], desc: 'Average rate at this time of day over the previous 7 days.' });
-		}
+		var lines = [];
 		lines.push({ label: 'Messages', color: C(1), data: msgs, grad: true, desc: 'Messages decoded per second (local receiver plus network input).' });
 		lines.push({ label: 'With position', color: C(3), data: v.col('msg_pos'), desc: 'Messages per second that carried a position.' });
 		var strong = v.col('msg_strong');
 		if (any(strong) && !ctx.hasAirspy) lines.push({ label: 'Very strong', color: C(8), data: strong, fill: 0.3, desc: 'Messages louder than -3 dBFS. Above about 5% of all messages suggests the gain is too high.' });
 		var s = stats(msgs), ss = stats(strong), extra = [];
 		if (ss.n && s.sum) extra.push(['very strong', (100 * ss.sum / s.sum).toFixed(1) + '%']);
-		return { lines: lines, bands: bands, y: { min: 0 }, fmt: f0, tip: function (x) { return fmtNum(x, 0) + ' /s'; }, stat: sline(msgs, f0, 'msg/s', extra) };
+		return { lines: lines, y: { min: 0 }, fmt: f0, tip: function (x) { return fmtNum(x, 0) + ' /s'; }, stat: sline(msgs, f0, 'msg/s', extra), compare: msgs };
 	}
 
 	function maximaChart(v) {
@@ -692,13 +682,17 @@
 	// kpi: true = the current value is already on a stat tile, so the card does not repeat it
 	var SECTIONS = [
 		{
-			id: 'traffic', group: 'adsb', title: 'Traffic', icon: 'activity', charts: [
+			id: 'rate', group: 'adsb', title: 'Message rate', icon: 'activity', tab: 'overview', charts: [
 				{
-					id: 'messages', title: 'Messages received', icon: 'activity', wide: true, height: 250, kpi: true, build: messagesChart, need: ['msg_local'], overlay: true,
+					id: 'messages', title: 'Messages received', icon: 'activity', wide: true, height: 250, kpi: true, build: messagesChart, need: ['msg_local'],
 					src: ['msg_local', 'msg_remote', 'msg_pos', 'msg_strong'], calc: 'Messages = local accepted + remote accepted.',
 					info: 'Messages your receiver decodes every second. The best single measure of how much your station hears.',
 					note: 'A daily rhythm is normal. A drop that breaks the usual pattern points to the antenna, cable, SDR or decoder.',
 				},
+			],
+		},
+		{
+			id: 'traffic', group: 'adsb', title: 'Traffic', icon: 'activity', tab: 'graphs', charts: [
 				{
 					id: 'aircraft', title: 'Aircraft tracked', icon: 'plane', kpi: true, build: aircraftChart(false), need: ['ac_total'],
 					src: ['ac_total', 'ac_total_max', 'ac_pos', 'ac_gps', 'ac_mlat', 'ac_tisb'], calc: 'No position = all aircraft - aircraft with a position.',
@@ -719,7 +713,7 @@
 			],
 		},
 		{
-			id: 'reception', group: 'adsb', title: 'Reception', icon: 'crosshair', charts: [
+			id: 'reception', group: 'adsb', title: 'Reception', icon: 'crosshair', tab: 'graphs', charts: [
 				{
 					id: 'range', title: 'Distance to aircraft', icon: 'crosshair', kpi: true, build: rangeChart, need: ['range_max'],
 					src: ['range_max', 'range_max_avg', 'range_median', 'range_min', 'range_q1', 'range_q3'],
@@ -744,7 +738,7 @@
 			],
 		},
 		{
-			id: 'decoder', group: 'adsb', title: 'Decoder', icon: 'cpu', charts: [
+			id: 'decoder', group: 'adsb', title: 'Decoder', icon: 'cpu', tab: 'graphs', charts: [
 				{
 					id: 'rcpu', title: 'Decoder CPU', icon: 'cpu', build: receiverCpuChart, need: ['cpu_demod'],
 					src: ['cpu_reader', 'cpu_background', 'cpu_demod', 'cpu_airspy'], calc: 'Milliseconds of CPU per second / 10 = % of one core.',
@@ -759,7 +753,7 @@
 			],
 		},
 		{
-			id: 'uat', group: 'uat', title: 'UAT 978 MHz', icon: 'radio', charts: [
+			id: 'uat', group: 'uat', title: 'UAT 978 MHz', icon: 'radio', tab: 'graphs', charts: [
 				{ id: 'uat_messages', title: 'UAT messages', icon: 'activity', build: uatMessagesChart, need: ['msg'], src: ['msg'], info: 'UAT messages decoded per second by dump978.' },
 				{ id: 'uat_aircraft', title: 'UAT aircraft', icon: 'plane', build: aircraftChart(true), need: ['ac_total'], src: ['ac_total', 'ac_pos', 'ac_gps', 'ac_tisb'], info: 'UAT aircraft tracked at the same time, and how many have a position.' },
 				{ id: 'uat_range', title: 'UAT distance', icon: 'crosshair', build: rangeChart, need: ['range_max'], src: ['range_max', 'range_max_avg', 'range_median', 'range_min', 'range_q1', 'range_q3'], info: 'How far away received UAT aircraft are.' },
@@ -768,7 +762,7 @@
 			],
 		},
 		{
-			id: 'airspy', group: 'airspy', title: 'Airspy', icon: 'waves', charts: [
+			id: 'airspy', group: 'airspy', title: 'Airspy', icon: 'waves', tab: 'graphs', charts: [
 				{ id: 'as_rssi', title: 'Airspy RSSI', icon: 'signal', build: airspySignal('rssi'), need: ['rssi_median'], src: ['rssi_min', 'rssi_p5', 'rssi_q1', 'rssi_median', 'rssi_q3', 'rssi_p95', 'rssi_max'], info: 'Received signal strength of decoded messages.' },
 				{ id: 'as_snr', title: 'Airspy SNR', icon: 'signal', build: airspySignal('snr'), need: ['snr_median'], src: ['snr_min', 'snr_p5', 'snr_q1', 'snr_median', 'snr_q3', 'snr_p95', 'snr_max'], info: 'How far messages stand out above the noise. Higher is better.' },
 				{ id: 'as_noise', title: 'Airspy noise', icon: 'waves', build: airspySignal('noise'), need: ['noise_median'], src: ['noise_min', 'noise_p5', 'noise_q1', 'noise_median', 'noise_q3', 'noise_p95', 'noise_max'], info: 'Background noise level. Lower is better.' },
@@ -776,7 +770,7 @@
 			],
 		},
 		{
-			id: 'system', group: 'system', title: 'System', icon: 'server', charts: [
+			id: 'system', group: 'system', title: 'System', icon: 'server', tab: 'system', charts: [
 				{
 					id: 'cpu', title: 'CPU', icon: 'cpu', wide: true, build: systemCpuChart, need: ['cpu_idle'],
 					src: ['cpu_user', 'cpu_nice', 'cpu_system', 'cpu_wait', 'cpu_interrupt', 'cpu_softirq', 'cpu_steal', 'cpu_idle'], calc: 'Each state / sum of all states including idle x 100.',
@@ -967,8 +961,8 @@
 	// ------------------------------------------------------------ layout
 
 	function buildLayout() {
-		var root = $('sections'), toc = $('toc');
-		root.innerHTML = '';
+		var toc = $('toc');
+		['overview', 'graphs', 'system'].forEach(function (t) { $(t + '-sections').innerHTML = ''; });
 		toc.innerHTML = '';
 		state.charts = {};
 		var groups = state.manifest.groups || {};
@@ -989,13 +983,15 @@
 			defs.forEach(function (def) {
 				def.group = sec.group;
 				def.section = sec.id;
+				def.tab = sec.tab;
 				grid.appendChild(makeCard(def));
 			});
 			// an odd number of half-width cards leaves a hole: let the last one fill the row
 			var half = defs.filter(function (d) { return !d.wide; });
 			if (half.length % 2) state.charts[half[half.length - 1].id].card.classList.add('wide');
 			s.appendChild(grid);
-			root.appendChild(s);
+			$(sec.tab + '-sections').appendChild(s);
+			if (sec.tab !== 'graphs') return;
 			var a = el('a', null, icon(sec.icon) + esc(sec.title));
 			a.href = '#sec-' + sec.id;
 			a.onclick = function (e) {
@@ -1034,16 +1030,6 @@
 		nowEl.hidden = true;
 		head.appendChild(nowEl);
 		var tools = el('div', 'card-tools');
-		if (def.overlay) {
-			var lab = el('label', 'toggle-lbl', '<span>Last week</span><span class="switch"><input type="checkbox"' + (settings.overlay ? ' checked' : '') + ' aria-label="Compare with the last 7 days"><span></span></span>');
-			lab.title = 'Same time of day over the previous 7 days (ranges up to 48 hours)';
-			lab.querySelector('input').onchange = function (e) {
-				settings.overlay = e.target.checked;
-				save('g1090ui-overlay', settings.overlay);
-				render();
-			};
-			tools.appendChild(lab);
-		}
 		var csv = el('button', 'icon-btn ghost sm', icon('download'));
 		csv.title = 'Download CSV';
 		csv.setAttribute('aria-label', 'Download ' + def.title + ' as CSV');
@@ -1089,7 +1075,7 @@
 
 	function chartHeight(c) {
 		if (expanded && expanded.c === c) return Math.max(260, c.card.clientHeight - 150 - c.legend.offsetHeight);
-		return c.def.height || 210;
+		return c.def.height || 230;
 	}
 	function resizeChart(c) {
 		if (!c || !c.u) return;
@@ -1123,68 +1109,89 @@
 		if (openPopEl && !openPopEl.contains(e.target) && !(openAnchor && openAnchor.contains(e.target))) closePop();
 	});
 	document.addEventListener('keydown', function (e) {
+		if (openPopEl && openPopEl.id === 'range-pop' && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+			var items = Array.prototype.slice.call(openPopEl.querySelectorAll('.menu-item'));
+			var i = items.indexOf(document.activeElement);
+			items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+			e.preventDefault();
+			return;
+		}
 		if (e.key !== 'Escape') return;
 		if (openPopEl) closePop();
 		else if (!$('drawer').hidden) closeInfo();
 		else if (expanded) toggleExpand(expanded.c.def.id);
 	});
 
-	function openRange() {
+	var RANGE_OPTIONS = [
+		['1h', 'Last hour'], ['2h', 'Last 2 hours'], ['6h', 'Last 6 hours'], ['12h', 'Last 12 hours'],
+		['24h', 'Last 24 hours'], ['48h', 'Last 48 hours'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days'],
+		['1y', 'Last year'], ['all', 'All time'],
+	];
+	var CHECK = '<svg class="i chk" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+
+	function openRange(showCustom) {
 		var pop = $('range-pop');
-		if (openPopEl === pop) { closePop(); return; }
-		var html = '<div class="range-cols">';
-		PRESET_GROUPS.forEach(function (g) {
-			html += '<div><h4>' + esc(g[0]) + '</h4>';
-			g[1].forEach(function (p) {
-				var secs = parseDuration(p[0]);
-				var t = secs === 'all' ? tiersFinestFirst().slice(-1)[0] : tierFor(secs);
-				var detail = t ? fmtStep(t.step) : '';
-				html += '<button class="preset' + (state.preset === p[0] ? ' on' : '') + '" data-key="' + p[0] + '"><span>' + esc(p[1]) + '</span><span class="d">' + esc(detail) + '</span></button>';
-			});
-			html += '</div>';
-		});
-		html += '</div><form class="custom" id="custom-form"><h4>Custom range</h4>' +
+		if (openPopEl === pop && !showCustom) { closePop(); return; }
+		var isCustom = !state.preset || !RANGE_OPTIONS.some(function (o) { return o[0] === state.preset; });
+		var html = RANGE_OPTIONS.map(function (o) {
+			var on = state.preset === o[0];
+			return '<button class="menu-item" role="menuitemradio" aria-checked="' + on + '" data-key="' + o[0] + '">' +
+				esc(o[1]) + CHECK + '</button>';
+		}).join('');
+		html += '<div class="menu-sep"></div><button class="menu-item" role="menuitemradio" aria-checked="' + isCustom + '" id="range-custom-btn">' +
+			'Custom range' + CHECK + '</button>' +
+			'<form class="menu-custom" id="custom-form"' + (showCustom || isCustom ? '' : ' hidden') + '>' +
 			'<label class="field">From<input type="datetime-local" id="custom-from" required></label>' +
 			'<label class="field">To<input type="datetime-local" id="custom-to" required></label>' +
-			'<button class="btn primary" type="submit">Apply</button></form>';
+			'<button class="btn primary" type="submit">Show</button></form>';
 		pop.innerHTML = html;
-		each(pop.querySelectorAll('.preset'), function (b) {
+		each(pop.querySelectorAll('.menu-item[data-key]'), function (b) {
 			b.onclick = function () { closePop(); setPreset(b.dataset.key); };
 		});
 		$('custom-from').value = toLocalInput(state.from);
 		$('custom-to').value = toLocalInput(state.to);
+		$('range-custom-btn').onclick = function () {
+			var f = $('custom-form');
+			f.hidden = !f.hidden;
+			if (!f.hidden) $('custom-from').focus({ preventScroll: true });
+		};
 		$('custom-form').onsubmit = function (e) {
 			e.preventDefault();
 			var f = Math.floor(new Date($('custom-from').value).getTime() / 1000);
 			var t = Math.floor(new Date($('custom-to').value).getTime() / 1000);
 			if (!(t > f)) return;
 			closePop();
-			state.history = [];
-			zoomTo(f, t);
+			commitRange(f, t);
 		};
-		openPop(pop, $('btn-range'), 'center');
-		var on = pop.querySelector('.preset.on') || pop.querySelector('.preset');
-		if (on) on.focus({ preventScroll: true });
+		if (openPopEl !== pop) openPop(pop, $('btn-range'), 'right');
+		var cur = pop.querySelector('.menu-item[aria-checked="true"]') || pop.querySelector('.menu-item');
+		if (cur) cur.focus({ preventScroll: true });
 	}
 
 	function openSettings() {
 		var pop = $('settings-pop');
 		if (openPopEl === pop) { closePop(); return; }
 		var classic = cfg().classic_url || '/graphs1090/';
-		var segHtml = '<div class="seg" role="radiogroup" aria-label="Smoothing">' + [['off', 'Off'], ['light', 'Light'], ['strong', 'Strong']].map(function (o) {
-			return '<button type="button" role="radio" data-val="' + o[0] + '" aria-checked="' + (settings.smooth === o[0]) + '">' + o[1] + '</button>';
-		}).join('') + '</div>';
+		function seg(name, label, opts, cur) {
+			return '<div class="set-row"><span class="lbl">' + label + '</span><div class="seg" role="radiogroup" aria-label="' + label + '" data-name="' + name + '">' +
+				opts.map(function (o) {
+					return '<button type="button" role="radio" data-val="' + o[0] + '" aria-checked="' + (cur === o[0]) + '">' + o[1] + '</button>';
+				}).join('') + '</div></div>';
+		}
 		pop.innerHTML =
-			'<div class="set-row"><span class="lbl">Smoothing</span>' + segHtml + '</div>' +
+			seg('smooth', 'Smoothing', [['off', 'Off'], ['light', 'Light'], ['strong', 'Strong']], settings.smooth) +
+			seg('compare', 'Compare', [['off', 'Off'], ['prev', 'Previous'], ['week', 'Last week']], settings.compare) +
 			'<div class="set-row"><span class="lbl">Show all lines</span><label class="switch"><input type="checkbox" id="set-adv"' + (settings.showAdv ? ' checked' : '') + ' aria-label="Show all lines"><span></span></label></div>' +
 			'<div class="set-row"><button class="btn ghost sm" id="set-reset">Reset hidden lines</button><a href="' + esc(classic) + '">Classic graphs</a></div>';
-		each(pop.querySelectorAll('.seg button'), function (b) {
-			b.onclick = function () {
-				each(pop.querySelectorAll('.seg button'), function (c) { c.setAttribute('aria-checked', String(c === b)); });
-				settings.smooth = b.dataset.val;
-				save('g1090ui-smooth2', settings.smooth);
-				render();
-			};
+		each(pop.querySelectorAll('.seg'), function (g) {
+			each(g.querySelectorAll('button'), function (b) {
+				b.onclick = function () {
+					each(g.querySelectorAll('button'), function (x) { x.setAttribute('aria-checked', String(x === b)); });
+					settings[g.dataset.name] = b.dataset.val;
+					save(g.dataset.name === 'smooth' ? 'g1090ui-smooth2' : 'g1090ui-compare', b.dataset.val);
+					render();
+				};
+			});
 		});
 		$('set-adv').onchange = function (e) { settings.showAdv = e.target.checked; save('g1090ui-adv', settings.showAdv); render(); };
 		$('set-reset').onclick = function () { state.vis = {}; save('g1090ui-vis', state.vis); render(); };
@@ -1251,10 +1258,11 @@
 					if (hoverChart !== u) return;
 					var idx = u.cursor.idx;
 					if (idx == null || u.cursor.left < 0) { hide(); return; }
-					var html = '<div class="t">' + esc(fmtTime(u.data[0][idx], { year: state.to - state.from > 300 * DAY })) + '</div>';
+					var t = u.data[0][idx];
+					var html = '<div class="t">' + esc(new Date(t * 1000).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', year: state.to - state.from > 300 * DAY ? 'numeric' : undefined })) + '</div><div class="rows">';
 					meta.rows.forEach(function (r) {
 						if (!u.series[r.idx].show) return;
-						var val;
+						var val, extra = '';
 						if (r.band) {
 							var lo = r.lo[idx], hi = r.hi[idx];
 							if (lo == null || hi == null) return;
@@ -1263,19 +1271,22 @@
 							var v = r.raw ? r.raw[idx] : u.data[r.idx][idx];
 							if (v == null) return;
 							val = meta.tip(v);
+							if (r.env && r.env.lo[idx] != null && r.env.hi[idx] != null && r.env.hi[idx] !== r.env.lo[idx]) {
+								extra = '<div class="sub">range ' + esc(meta.tip(r.env.lo[idx])) + ' - ' + esc(meta.tip(r.env.hi[idx])) + '</div>';
+							}
 						}
-						html += '<div class="r"><span class="sw" style="background:' + r.color + '"></span><span class="n">' +
-							esc(r.label) + '</span><span class="val">' + esc(val) + '</span></div>';
+						html += '<div class="r"><span class="sw' + (r.band || r.box ? ' box' : '') + '" style="background:' + r.color + '"></span><span class="n">' +
+							esc(r.label) + '</span><span class="val">' + esc(val) + '</span></div>' + extra;
 					});
-					tooltip.innerHTML = html;
+					tooltip.innerHTML = html + '</div>';
 					tooltip.hidden = false;
 					var rect = u.over.getBoundingClientRect();
-					var x = rect.left + u.cursor.left + 14, y = rect.top + u.cursor.top + 12;
+					var x = rect.left + u.cursor.left + 16, y = rect.top + u.cursor.top - 20;
 					var tw = tooltip.offsetWidth, th = tooltip.offsetHeight;
-					if (x + tw > window.innerWidth - 8) x = rect.left + u.cursor.left - tw - 14;
+					if (x + tw > window.innerWidth - 8) x = rect.left + u.cursor.left - tw - 16;
 					if (y + th > window.innerHeight - 8) y = window.innerHeight - th - 8;
 					tooltip.style.left = Math.max(8, x) + 'px';
-					tooltip.style.top = Math.max(8, y) + 'px';
+					tooltip.style.top = Math.max(60, y) + 'px';
 				},
 			},
 		};
@@ -1311,14 +1322,37 @@
 		return !(adv && !settings.showAdv);
 	}
 
+	// group dense data into ~2 px buckets: the line shows the average, a faint band the lowest to highest value
+	function makeBuckets(x, nb) {
+		var n = x.length, idx = [], bx = [];
+		for (var b = 0; b < nb; b++) {
+			var i0 = Math.floor(b * n / nb), i1 = Math.floor((b + 1) * n / nb);
+			if (i1 <= i0) continue;
+			idx.push([i0, i1]);
+			bx.push(x[Math.floor((i0 + i1 - 1) / 2)]);
+		}
+		return { x: bx, idx: idx };
+	}
+	function bAgg(a, B, how) {
+		if (!a || !B) return a;
+		return B.idx.map(function (r) {
+			var s = 0, c = 0, m = null;
+			for (var i = r[0]; i < r[1]; i++) {
+				var v = a[i];
+				if (v == null) continue;
+				s += v; c++;
+				if (m == null || (how === 'max' ? v > m : v < m)) m = v;
+			}
+			if (!c) return null;
+			return how ? m : s / c;
+		});
+	}
+
 	function drawChart(c, view, ctx) {
 		var spec = c.def.build(view, ctx);
 		var grid = cssVar('--grid'), dim = cssVar('--dim');
 		var fmt = spec.fmt || function (x) { return fmtNum(x); };
 		var tip = spec.tip || fmt;
-		var half = smoothHalf(view.x.length);
-		var sm = function (a, skip) { return skip ? a : smoothArr(a, half); };
-		var spline = half > 0 && uPlot.paths && uPlot.paths.spline ? uPlot.paths.spline() : null;
 
 		// header: unit, and the current value unless a stat tile already shows it
 		if (c.def.id === 'range' || c.def.id === 'uat_range') c.unit.textContent = rangeUnit().name;
@@ -1330,41 +1364,92 @@
 		} else c.now.hidden = true;
 		c.card.classList.toggle('warn', st.status === 'warn');
 		c.card.classList.toggle('crit', st.status === 'crit');
-
-		// stat line under the chart
 		c.stat.innerHTML = st.items.map(function (it) { return esc(it[0]) + ' <b>' + esc(it[1]) + '</b>'; }).join(' · ') +
 			(st.unit ? ' <span>' + esc(st.unit) + '</span>' : '');
 		c.stat.hidden = !st.items.length;
 
-		var data = [view.x], series = [{}], bands = [], rows = [], legendItems = [];
+		// raw values for the CSV download, before any display processing
+		c.csvRaw = { x: view.x, cols: [] };
+		spec.lines.forEach(function (l) { if (any(l.data)) c.csvRaw.cols.push({ name: l.label, a: l.raw || l.data }); });
 		(spec.bands || []).forEach(function (b) {
+			if (any(b.hi)) { c.csvRaw.cols.push({ name: b.label + ' low', a: b.lo }); c.csvRaw.cols.push({ name: b.label + ' high', a: b.hi }); }
+		});
+
+		// comparison with an earlier period, drawn as a dashed grey line
+		if (ctx.cmp && ctx.cmp.views[c.def.group]) {
+			try {
+				var cv = ctx.cmp.views[c.def.group];
+				var cs = c.def.build(cv, { hasAirspy: ctx.hasAirspy });
+				var srcA = cs.compare;
+				if (!srcA) for (var li = 0; li < cs.lines.length; li++) if (any(cs.lines[li].data)) { srcA = cs.lines[li].data; break; }
+				if (srcA && cv.x.length) {
+					var shifted = view.x.map(function (t) {
+						var j = Math.round((t - ctx.cmp.offset - cv.x[0]) / cv.step);
+						return j >= 0 && j < srcA.length ? srcA[j] : null;
+					});
+					if (any(shifted)) spec.lines.unshift({ label: ctx.cmp.label, color: N(), data: shifted, dash: [5, 4], width: 1.5, cmp: true, desc: 'The same chart for ' + ctx.cmp.label.toLowerCase() + ', moved forward to line up with now.' });
+				}
+			} catch (e) { /* no comparison for this chart */ }
+		}
+
+		var width = c.el.clientWidth || 600;
+		var nb = Math.max(60, Math.floor(width / 2));
+		var B = view.x.length > nb * 1.3 ? makeBuckets(view.x, nb) : null;
+		var X = B ? B.x : view.x;
+		var half = smoothHalf(X.length);
+		var prep = function (a, skip, how) { var r = bAgg(a, B, how); return skip ? r : smoothArr(r, half); };
+		var spline = half > 0 && uPlot.paths && uPlot.paths.spline ? uPlot.paths.spline() : null;
+
+		// the main series gets a faint band with the lowest and highest value behind each point
+		var mainIdx = -1;
+		spec.lines.forEach(function (l, i) { if (mainIdx < 0 && l.grad) mainIdx = i; });
+		if (mainIdx < 0) spec.lines.forEach(function (l, i) { if (mainIdx < 0 && !l.solid && !l.cmp && !l.dash && any(l.data)) mainIdx = i; });
+		var bands = (spec.bands || []).slice();
+		if (B && mainIdx >= 0) {
+			var ml = spec.lines[mainIdx];
+			bands.push({ label: ml.label + ' range', color: ml.color, hi: ml.data, lo: ml.data, a: 0.13, env: true, desc: 'Lowest to highest value within each point on screen.' });
+		}
+
+		var data = [X], series = [{}], ubands = [], rows = [], legendItems = [];
+		bands.forEach(function (b) {
 			if (!any(b.hi) || !any(b.lo)) return;
-			var hiIdx = data.length, hi = sm(b.hi), lo = sm(b.lo);
+			var hiIdx = data.length;
+			var hi = b.env ? prep(b.hi, true, 'max') : prep(b.hi, false, null);
+			var lo = b.env ? prep(b.lo, true, 'min') : prep(b.lo, false, null);
 			data.push(hi, lo);
-			var show = isVisible(c.def.id, b.label, b.adv);
+			var show = b.env ? isVisible(c.def.id, b.label.replace(/ range$/, ''), false) : isVisible(c.def.id, b.label, b.adv);
 			series.push({ label: b.label + ' high', stroke: 'transparent', width: 0, points: { show: false }, show: show });
 			series.push({ label: b.label + ' low', stroke: 'transparent', width: 0, points: { show: false }, show: show });
-			bands.push({ series: [hiIdx, hiIdx + 1], fill: alpha(b.color, b.a || 0.2) });
+			ubands.push({ series: [hiIdx, hiIdx + 1], fill: alpha(b.color, b.a || 0.2) });
 			var sw = alpha(b.color, Math.min(1, (b.a || 0.2) * 2.8));
-			rows.push({ idx: hiIdx, band: true, hi: hi, lo: lo, label: b.label, color: sw });
-			legendItems.push({ label: b.label, idxs: [hiIdx, hiIdx + 1], color: sw, desc: b.desc, show: show });
+			var row = { idx: hiIdx, band: true, hi: hi, lo: lo, label: b.env ? 'range' : b.label, color: sw, env: !!b.env };
+			if (b.env) { row.envOf = b.label.replace(/ range$/, ''); rows.push(row); }
+			else {
+				rows.push(row);
+				legendItems.push({ label: b.label, idxs: [hiIdx, hiIdx + 1], color: sw, desc: b.desc, show: show });
+			}
 		});
-		spec.lines.forEach(function (l) {
+		var envRow = rows.filter(function (r) { return r.env; })[0];
+		spec.lines.forEach(function (l, i) {
 			if (!any(l.data)) return;
 			var idx = data.length;
-			data.push(sm(l.data, l.nosmooth));
+			data.push(prep(l.data, l.nosmooth || l.cmp, null));
 			var show = isVisible(c.def.id, l.label, l.adv);
-			var s = { label: l.label, stroke: l.color, width: l.width || 1.5, points: { show: false }, show: show };
+			var isMain = i === mainIdx;
+			var s = { label: l.label, stroke: l.color, width: l.width || (isMain ? 2 : 1.5), points: { show: false }, show: show };
 			if (l.dash) s.dash = l.dash;
 			if (l.solid) { s.fill = tint(l.color, l.a || 0.75); s.width = 1; s.stroke = tint(l.color, Math.min(1, (l.a || 0.75) + 0.2)); }
 			else if (l.grad) s.fill = gradFill(l.color);
 			else if (l.fill) s.fill = alpha(l.color, l.fill);
-			if (spline && !l.nosmooth) s.paths = spline;
+			if (spline && !l.nosmooth && !l.cmp) s.paths = spline;
 			series.push(s);
 			var col = l.solid ? tint(l.color, l.a || 0.75) : l.color;
-			rows.push({ idx: idx, raw: l.raw ? sm(l.raw, l.nosmooth) : null, label: l.label, color: col });
-			legendItems.push({ label: l.label, idxs: [idx], color: col, desc: l.desc, show: show, dash: !!l.dash });
+			var idxs = [idx];
+			if (isMain && envRow) idxs.push(envRow.idx, envRow.idx + 1);
+			rows.push({ idx: idx, raw: l.raw ? prep(l.raw, l.nosmooth, null) : null, label: l.label, color: col, box: !!l.solid, env: isMain ? envRow : null, cmp: !!l.cmp });
+			legendItems.push({ label: l.label, idxs: idxs, color: col, desc: l.desc, show: show, dash: !!l.dash });
 		});
+		rows = rows.filter(function (r) { return !r.envOf; });
 		c.legendItems = legendItems;
 
 		if (c.u) { c.u.destroy(); c.u = null; }
@@ -1377,29 +1462,29 @@
 
 		var axisFont = '11px ' + cssVar('--mono');
 		var opts = {
-			width: c.el.clientWidth || 600,
+			width: width,
 			height: chartHeight(c),
 			legend: { show: false },
 			cursor: {
 				sync: { key: 'g1090ui' },
 				drag: { x: true, y: false, setScale: false },
-				points: { size: 7, width: 2 },
+				points: { size: 8, width: 2, fill: cssVar('--panel') },
 				bind: { dblclick: function () { return function () { zoomOut(); return null; }; } },
 			},
 			select: { show: true },
 			scales: { x: { time: true }, y: { range: yRange(spec.y || {}) } },
 			axes: [
-				{ stroke: dim, grid: { show: false }, ticks: { show: false }, space: 90, font: axisFont, gap: 6 },
+				{ stroke: dim, grid: { stroke: grid, width: 1, dash: [2, 4] }, ticks: { show: false }, space: 90, font: axisFont, gap: 8 },
 				{
-					stroke: dim, grid: { stroke: grid, width: 1 }, ticks: { show: false }, size: 50, space: 48, gap: 6,
+					stroke: dim, grid: { stroke: grid, width: 1 }, ticks: { show: false }, size: 52, space: 44, gap: 8,
 					font: axisFont,
 					values: function (u, vals) { return vals.map(fmt); },
 					incrs: spec.bytes ? BYTE_INCRS : undefined,
 				},
 			],
 			series: series,
-			bands: bands,
-			plugins: [tooltipPlugin({ rows: rows, tip: tip })],
+			bands: ubands,
+			plugins: [tooltipPlugin({ rows: rows, tip: tip, title: c.def.title })],
 			hooks: {
 				setSelect: [function (u) {
 					if (u.select.width < 4) return;
@@ -1411,7 +1496,6 @@
 		};
 		c.u = new uPlot(opts, data, c.el);
 
-		// legend only when there is more than one series
 		if (legendItems.length > 1) legendItems.forEach(function (it) {
 			var b = el('button', 'lg' + (it.show ? '' : ' off'));
 			b.type = 'button';
@@ -1431,19 +1515,14 @@
 			c.legend.appendChild(b);
 		});
 		c.legend.hidden = legendItems.length < 2;
-		c.csv = { x: view.x, rows: rows, data: data };
 	}
 
 	function downloadCsv(id) {
 		var c = state.charts[id];
-		if (!c || !c.csv) return;
-		var cols = [];
-		c.csv.rows.forEach(function (r) {
-			if (r.band) { cols.push({ name: r.label + ' low', a: r.lo }); cols.push({ name: r.label + ' high', a: r.hi }); }
-			else cols.push({ name: r.label, a: r.raw || c.csv.data[r.idx] });
-		});
+		if (!c || !c.csvRaw) return;
+		var cols = c.csvRaw.cols;
 		var lines = ['time,' + cols.map(function (col) { return '"' + col.name.replace(/"/g, '""') + '"'; }).join(',')];
-		c.csv.x.forEach(function (t, i) {
+		c.csvRaw.x.forEach(function (t, i) {
 			lines.push(new Date(t * 1000).toISOString() + ',' + cols.map(function (col) {
 				var v = col.a[i];
 				return v == null ? '' : +v.toPrecision(6);
@@ -1464,14 +1543,7 @@
 		state.history = [];
 		refresh();
 	}
-	function zoomTo(from, to) {
-		if (to - from < 300) { var mid = (from + to) / 2; from = mid - 150; to = mid + 150; }
-		state.history.push({ preset: state.preset, from: state.from, to: state.to });
-		state.preset = null;
-		state.from = Math.round(from);
-		state.to = Math.min(Math.round(to), now());
-		refresh();
-	}
+	function zoomTo(from, to) { commitRange(from, to); }
 	function zoomOut() {
 		var prev = state.history.pop();
 		if (prev) {
@@ -1494,19 +1566,9 @@
 		if (span % 3600 === 0) return span / 3600 + 'h';
 		return Math.max(1, Math.round(span / 60)) + 'm';
 	}
-	function shift(dir) {
-		var span = state.to - state.from, n = now();
-		var from = state.from + dir * span, to = state.to + dir * span;
-		if (to >= n - 60) {
-			state.preset = state.preset || durationKey(span);
-			state.from = n - span;
-			state.to = n;
-		} else {
-			state.preset = null;
-			state.from = from;
-			state.to = to;
-		}
-		refresh();
+	function shift(frac) {
+		var d = frac * (state.to - state.from);
+		commitRange(state.from + d, state.to + d);
 	}
 	function goLive() {
 		state.preset = state.preset || durationKey(state.to - state.from);
@@ -1525,7 +1587,8 @@
 		state.to = n;
 	}
 	function syncUrl() {
-		var q = state.preset ? '?range=' + encodeURIComponent(state.preset) : '?from=' + state.from + '&to=' + state.to;
+		var q = (state.preset ? '?range=' + encodeURIComponent(state.preset) : '?from=' + state.from + '&to=' + state.to) +
+			(state.tab !== 'overview' ? '&tab=' + state.tab : '');
 		if (location.search !== q) history.replaceState(null, '', location.pathname + q + location.hash);
 	}
 	function readUrl() {
@@ -1536,20 +1599,44 @@
 			if (r.toLowerCase() === 'all') r = 'all';
 			if (parseDuration(r)) state.preset = r;
 		}
+		if (TABS.some(function (x) { return x[0] === p.get('tab'); })) state.tab = p.get('tab');
 		var f = parseInt(p.get('from'), 10), t = parseInt(p.get('to'), 10);
 		if (f && t && t > f) { state.preset = null; state.from = f; state.to = t; }
 	}
 
+	function rangeText(from, to) {
+		var span = to - from;
+		var yr = span > 200 * DAY || new Date(from * 1000).getFullYear() !== new Date().getFullYear();
+		var o = { year: yr, dateOnly: span > 20 * DAY };
+		return fmtTime(from, o) + ' - ' + fmtTime(to, o);
+	}
+
 	function updateRangeUi() {
-		var span = state.to - state.from;
-		var yr = span > 200 * DAY || new Date(state.from * 1000).getFullYear() !== new Date().getFullYear();
-		var dateOnly = span > 20 * DAY;
-		var title = state.preset ? presetLabel(state.preset)
-			: fmtTime(state.from, { year: yr, dateOnly: dateOnly }) + ' - ' + fmtTime(state.to, { year: yr, dateOnly: dateOnly });
-		$('range-title').textContent = title;
-		$('range-res').textContent = fmtStep(state.step);
-		$('btn-range').title = fmtTime(state.from, { year: true }) + ' - ' + fmtTime(state.to, { year: true }) + ' · ' + fmtStep(state.step) + ' resolution';
-		$('btn-next').disabled = !!state.preset;
+		var opt = RANGE_OPTIONS.filter(function (o) { return o[0] === state.preset; })[0];
+		$('range-title').textContent = opt ? opt[1] : state.preset ? presetLabel(state.preset) : rangeText(state.from, state.to);
+		$('btn-range').title = rangeText(state.from, state.to) + ' · ' + fmtStep(state.step) + ' resolution';
+	}
+
+	// apply a range picked from the menu, a chart or the date picker.
+	// A range that reaches the present follows live data.
+	function commitRange(from, to, tolerance) {
+		var n = now();
+		if (to - from < 300) { var mid = (from + to) / 2; from = mid - 150; to = mid + 150; }
+		state.history.push({ preset: state.preset, from: state.from, to: state.to });
+		if (to >= n - (tolerance || 60)) {
+			state.preset = durationKey(Math.max(300, Math.round((n - from) / 60) * 60));
+		} else {
+			state.preset = null;
+			state.from = Math.round(from);
+			state.to = Math.round(to);
+		}
+		refresh();
+	}
+
+	// earliest moment the database could hold data
+	function earliest() {
+		var t = tiersFinestFirst();
+		return now() - (t.length ? t[t.length - 1].span : 3650 * DAY);
 	}
 
 	// ---- live status: Live / Stale / Offline / Paused, with time since the last new data
@@ -1602,6 +1689,15 @@
 		render();
 	}
 
+	function compareSpec() {
+		if (settings.compare === 'off' || state.preset === 'all') return null;
+		var span = state.to - state.from;
+		var offset = settings.compare === 'week' ? 7 * DAY : span;
+		if (state.from - offset < earliest()) return null;
+		var label = settings.compare === 'week' ? 'Same time last week' : 'Previous ' + fmtDur(span).replace(/^1 (\w+?)s$/, '$1');
+		return { offset: offset, label: label };
+	}
+
 	function render() {
 		var token = ++renderToken;
 		var tier = tierFor(now() - state.from);
@@ -1609,16 +1705,19 @@
 		state.step = tier.step;
 		updateRangeUi();
 		var groups = Object.keys(state.manifest.groups || {});
-		var span = state.to - state.from;
-		var wantOverlay = settings.overlay && span <= 2 * DAY + 60 && state.to > now() - 8 * DAY;
-		var t8 = (state.manifest.tiers || []).filter(function (t) { return t.name === '8d' && t.updated > 0; })[0];
+		var cmp = compareSpec();
+		var ctier = cmp ? tierFor(now() - (state.from - cmp.offset)) : null;
 		var jobs = groups.map(function (g) { return loadGroup(g, tier); });
-		jobs.push(wantOverlay && t8 ? loadGroup('adsb', t8) : Promise.resolve(null));
+		groups.forEach(function (g) { jobs.push(ctier ? loadGroup(g, ctier) : Promise.resolve(null)); });
+		if (state.tab === 'overview' || state.tab === 'aircraft') loadStats();
 		Promise.all(jobs).then(function (res) {
 			if (token !== renderToken) return;
-			var d8 = res.pop();
-			var views = {}, first = null;
-			groups.forEach(function (g, i) { if (res[i]) { views[g] = res[i]; first = first || res[i]; } });
+			var views = {}, cviews = {}, first = null;
+			groups.forEach(function (g, i) {
+				if (res[i]) { views[g] = res[i]; first = first || res[i]; }
+				var cd = res[groups.length + i];
+				if (cmp && cd) cviews[g] = makeView(cd, state.from - cmp.offset, state.to - cmp.offset);
+			});
 			if (first) state.step = first.step;
 			if (state.preset === 'all' && views.adsb) trimToData(views.adsb);
 			Object.keys(views).forEach(function (g) { views[g] = makeView(views[g], state.from, state.to); });
@@ -1626,11 +1725,11 @@
 			updateRangeUi();
 			updateStatus();
 			updateFooter();
-			renderTiles(views);
-			var ctx = { d8: d8, overlayOn: wantOverlay, hasAirspy: !!(views.adsb && views.adsb.has('cpu_airspy')) };
+			if (state.tab === 'overview') renderTiles(views);
+			var ctx = { hasAirspy: !!(views.adsb && views.adsb.has('cpu_airspy')), cmp: cmp ? { offset: cmp.offset, label: cmp.label, views: cviews } : null };
 			Object.keys(state.charts).forEach(function (id) {
 				var c = state.charts[id];
-				if (state.collapsed[c.def.section]) return;
+				if (c.def.tab !== state.tab || state.collapsed[c.def.section]) return;
 				var v = views[c.def.group];
 				if (!v) return;
 				try { drawChart(c, v, ctx); }
@@ -1662,6 +1761,388 @@
 		if (title) b.innerHTML = icon('alert') + '<div><b>' + esc(title) + '</b>' + (detail ? ' ' + detail : '') + '</div>';
 	}
 
+	// ------------------------------------------------------------ tabs
+
+	var TABS = [['overview', 'Overview', 'grid'], ['graphs', 'Graphs', 'activity'], ['aircraft', 'Aircraft', 'plane'], ['system', 'System', 'server']];
+
+	function buildTabs() {
+		var nav = $('tabs');
+		TABS.forEach(function (t) {
+			var b = el('button', null, icon(t[2]) + '<span>' + esc(t[1]) + '</span>');
+			b.type = 'button';
+			b.setAttribute('role', 'tab');
+			b.dataset.tab = t[0];
+			b.title = t[1];
+			b.onclick = function () { setTab(t[0]); };
+			nav.appendChild(b);
+		});
+	}
+
+	function setTab(name, silent) {
+		state.tab = name;
+		TABS.forEach(function (t) { $('tab-' + t[0]).hidden = t[0] !== name; });
+		each($('tabs').children, function (b) { b.setAttribute('aria-selected', String(b.dataset.tab === name)); });
+		// the shared time range only applies to the chart pages
+		$('btn-range').hidden = name === 'aircraft';
+		closePop();
+		if (silent) return;
+		syncUrl();
+		window.scrollTo(0, 0);
+		render();
+	}
+
+	// ------------------------------------------------------------ aircraft log statistics
+
+	var AIRLINES = {
+		AAL: 'American', ACA: 'Air Canada', AFR: 'Air France', AUA: 'Austrian', AZA: 'ITA Airways', BAW: 'British Airways',
+		BCS: 'European Air Transport', BEL: 'Brussels Airlines', BOX: 'AeroLogic', CFG: 'Condor', CLX: 'Cargolux', DAL: 'Delta',
+		DLH: 'Lufthansa', EIN: 'Aer Lingus', ELY: 'El Al', ETD: 'Etihad', ETH: 'Ethiopian', EWG: 'Eurowings', EXS: 'Jet2',
+		EZY: 'easyJet', EJU: 'easyJet Europe', EZS: 'easyJet Switzerland', FDX: 'FedEx', FIN: 'Finnair', GEC: 'Lufthansa Cargo',
+		IBE: 'Iberia', ICE: 'Icelandair', KLM: 'KLM', LOG: 'Loganair', LOT: 'LOT', MSR: 'EgyptAir', NAX: 'Norwegian', NOZ: 'Norwegian',
+		NJE: 'NetJets Europe', PIA: 'PIA', QFA: 'Qantas', QTR: 'Qatar', RCH: 'US Air Force (Reach)', RRR: 'Royal Air Force',
+		RYR: 'Ryanair', RUK: 'Ryanair UK', SAS: 'SAS', SIA: 'Singapore', SWR: 'Swiss', TAP: 'TAP', THY: 'Turkish', TOM: 'TUI',
+		TRA: 'Transavia', UAE: 'Emirates', UAL: 'United', UPS: 'UPS', VIR: 'Virgin Atlantic', VLG: 'Vueling', WZZ: 'Wizz Air',
+		WUK: 'Wizz Air UK', SHT: 'BA Shuttle', CPA: 'Cathay Pacific', JAL: 'Japan Airlines', ANA: 'All Nippon', KAL: 'Korean Air',
+		AIC: 'Air India', SVA: 'Saudia', GFA: 'Gulf Air', OMA: 'Oman Air', AMX: 'Aeromexico', LAN: 'LATAM',
+	};
+	var AC_WINDOWS = [['today', 'Today'], ['7d', '7 days'], ['30d', '30 days'], ['all', 'All time']];
+
+	var statsAt = 0, statsBusy = false;
+	function loadStats(force) {
+		var maxAge = state.stats === false ? 10000 : 50000;
+		if (statsBusy || (!force && state.stats !== null && Date.now() - statsAt < maxAge)) { renderStatsViews(); return; }
+		statsBusy = true;
+		getJSON('stats.json').then(function (d) {
+			state.stats = d;
+			statsAt = Date.now();
+		}).catch(function () {
+			state.stats = false;
+			statsAt = Date.now();
+		}).then(function () {
+			statsBusy = false;
+			renderStatsViews();
+		});
+	}
+	function renderStatsViews() {
+		if (state.tab === 'overview') { renderToday(); renderOverviewTables(); }
+		if (state.tab === 'aircraft') renderAircraft();
+	}
+
+	function fmtCount(v) {
+		if (v == null || !isFinite(v)) return '-';
+		if (v >= 1e9) return (v / 1e9).toFixed(2) + 'B';
+		if (v >= 1e6) return (v / 1e6).toFixed(v >= 1e8 ? 0 : 1) + 'M';
+		if (v >= 1e5) return (v / 1e3).toFixed(0) + 'k';
+		return Math.round(v).toLocaleString('en-US');
+	}
+	function fmtAgoTs(t) {
+		if (!t) return '-';
+		var s = now() - t;
+		if (s < 90) return 'just now';
+		if (s < 3600) return Math.round(s / 60) + 'm ago';
+		if (s < 2 * DAY) return Math.round(s / 3600) + 'h ago';
+		return Math.round(s / DAY) + 'd ago';
+	}
+	function nmTo(v) { var u = rangeUnit(); return v == null ? null : v * 1852 * u.k; }
+	function distStr(nm) { return nm == null ? '-' : fmtNum(nmTo(nm), nmTo(nm) < 10 ? 1 : 0) + ' ' + rangeUnit().u; }
+	function acName(a) {
+		var main = a.reg || (a.hex ? String(a.hex).toUpperCase() : '-');
+		return '<span title="ICAO ' + esc(String(a.hex || '').toUpperCase()) + '">' + esc(main) + '</span>' +
+			(a.flight ? ' <span class="dim mono">' + esc(String(a.flight).trim()) + '</span>' : '');
+	}
+	function typeCell(a) {
+		return a.type ? '<span class="mono" title="' + esc(a.desc || '') + '">' + esc(a.type) + '</span>' : '<span class="dim">-</span>';
+	}
+
+	function table(cols, rows, empty) {
+		if (!rows.length) return '<div class="empty-tbl">' + esc(empty || 'Nothing yet') + '</div>';
+		var h = '<div class="tbl-wrap"><table class="tbl"><thead><tr>' + cols.map(function (c) {
+			return '<th class="' + (c.cls || '') + '">' + esc(c.h) + '</th>';
+		}).join('') + '</tr></thead><tbody>';
+		var shade = alpha(cssVar('--fg'), 0.07);
+		rows.forEach(function (r) {
+			// share bar behind the whole row
+			var st = r.bar != null ? ' style="background:linear-gradient(90deg,' + shade + ' ' + (r.bar * 100).toFixed(1) + '%,transparent ' + (r.bar * 100).toFixed(1) + '%)"' : '';
+			h += '<tr' + st + '>' + r.cells.map(function (cell, i) {
+				return '<td class="' + (cols[i].cls || '') + '">' + cell + '</td>';
+			}).join('') + '</tr>';
+		});
+		return h + '</tbody></table></div>';
+	}
+
+	function acCard(title, ico, body, sub, opts) {
+		opts = opts || {};
+		return '<div class="card ac-card' + (opts.wide ? ' wide' : '') + '"><div class="card-head">' + icon(ico) +
+			'<span class="card-title">' + esc(title) + '</span>' + (sub ? '<span class="card-unit">' + esc(sub) + '</span>' : '') +
+			'</div><div class="card-body' + (opts.pad ? ' pad' : '') + '">' + body + '</div></div>';
+	}
+
+	function statCells(title, cells) {
+		return (title ? '<div class="today-title">' + title + '</div>' : '') + cells.map(function (c) {
+			return '<div class="cell" title="' + esc(c.title || '') + '"><div class="k">' + icon(c.icon) + esc(c.k) + '</div><div class="v">' + c.v +
+				(c.u ? '<small>' + esc(c.u) + '</small>' : '') + '</div><div class="s">' + (c.s || '&nbsp;') + '</div></div>';
+		}).join('');
+	}
+
+	// ---- overview: today in numbers, right now, top types
+
+	function midnight() { var d = new Date(); d.setHours(0, 0, 0, 0); return Math.floor(d.getTime() / 1000); }
+
+	function renderToday() {
+		var box = $('today');
+		var t2 = (state.manifest.tiers || []).filter(function (t) { return t.name === '2d' && t.updated > 0; })[0];
+		if (!t2 || !state.manifest.groups.adsb) { box.hidden = true; return; }
+		loadGroup('adsb', t2).then(function (d) {
+			if (!d) return;
+			var mid = midnight(), msgs = 0, pos = 0, peak = null, peakT = null, n = 0;
+			var loc = d.cols.msg_local || [], rem = d.cols.msg_remote || [], p = d.cols.msg_pos || [], am = d.cols.ac_total_max || d.cols.ac_total || [];
+			for (var i = 0; i < d.n; i++) {
+				var t = d.start + i * d.step;
+				if (t < mid) continue;
+				if (loc[i] != null || rem[i] != null) { msgs += ((loc[i] || 0) + (rem[i] || 0)) * d.step; n++; }
+				if (p[i] != null) pos += p[i] * d.step;
+				if (am[i] != null && (peak == null || am[i] > peak)) { peak = am[i]; peakT = t; }
+			}
+			var s = state.stats && state.stats.windows ? state.stats.windows.today : null;
+			var cells = [
+				{ k: 'Messages', icon: 'activity', v: esc(fmtCount(msgs)), s: n ? 'avg ' + esc(fmtNum(msgs / (n * d.step), 0)) + ' /s' : '' },
+				{ k: 'Positions', icon: 'pin', v: esc(fmtCount(pos)) },
+				{ k: 'Peak aircraft', icon: 'trending', v: esc(fmtNum(peak, 0)), s: peakT ? 'at ' + esc(fmtClock(peakT)) : '' },
+			];
+			if (s) {
+				var fur = s.furthest && s.furthest[0];
+				cells.push(
+					{ k: 'Different aircraft', icon: 'plane', v: esc(fmtCount(s.unique)), s: esc(fmtCount(s.new)) + ' never seen before' },
+					{ k: 'Types', icon: 'tag', v: esc(fmtCount(s.types_count)), s: s.types[0] ? 'most ' + esc(s.types[0].type) : '' },
+					{ k: 'Furthest', icon: 'crosshair', v: fur ? esc(fmtNum(nmTo(fur.value), 0)) : '-', u: fur ? rangeUnit().u : '', s: fur ? esc((fur.reg || fur.hex.toUpperCase()) + (fur.type ? ' · ' + fur.type : '')) : '' },
+					{ k: 'Military', icon: 'shield', v: esc(fmtCount(s.military)) }
+				);
+			}
+			box.innerHTML = statCells(icon('calendar') + 'Today · since ' + esc(fmtClock(mid)), cells);
+			box.hidden = false;
+		});
+	}
+
+	function renderOverviewTables() {
+		var box = $('ov-tables'), st = state.stats;
+		if (!st) { box.innerHTML = ''; return; }
+		var cur = (st.now && st.now.list) || [];
+		var html = acCard('Right now', 'radio',
+			table([{ h: 'Aircraft' }, { h: 'Type' }, { h: 'Altitude', cls: 'num' }, { h: 'Speed', cls: 'num' }, { h: 'Distance', cls: 'num' }],
+				cur.slice(0, 12).map(function (a) {
+					var alt = a.alt === 'ground' ? 'ground' : a.alt != null ? Math.round(a.alt).toLocaleString('en-US') + ' ft' : '-';
+					return { cells: [acName(a) + (a.mil ? '<span class="badge">mil</span>' : ''), typeCell(a), esc(alt), a.gs != null ? esc(fmtNum(a.gs, 0)) + ' kt' : '-', esc(distStr(a.dist))] };
+				}), 'No aircraft in range'),
+			st.now ? st.now.count + ' tracked · ' + st.now.with_pos + ' with position · furthest first' : '');
+		var w = st.windows.today, top = (w.types || [])[0];
+		html += acCard('Types today', 'tag',
+			table([{ h: '#', cls: 'rank' }, { h: 'Type' }, { h: 'Aircraft', cls: 'num' }],
+				(w.types || []).slice(0, 8).map(function (t, i) {
+					return { bar: top ? t.n / top.n : 0, cells: [String(i + 1), '<span class="mono">' + esc(t.type) + '</span> <span class="dim">' + esc(t.desc || '') + '</span>', esc(fmtCount(t.n))] };
+				}), 'No type information yet'),
+			'');
+		html += acCard('First time seen today', 'sparkles',
+			table([{ h: 'Aircraft' }, { h: 'Type' }, { h: 'At', cls: 'num' }],
+				(w.newest || []).slice(0, 8).map(function (a) { return { cells: [acName(a), typeCell(a), esc(fmtClock(a.first))] }; }),
+				'No new aircraft yet today'),
+			esc(fmtCount(w.new)) + ' new today');
+		box.innerHTML = html;
+	}
+
+	// ---- aircraft page
+
+	function renderAircraft() {
+		var head = $('ac-head'), tiles = $('ac-tiles'), grid = $('ac-grid'), st = state.stats;
+		var segHtml = '<div class="seg" role="radiogroup" aria-label="Period">' + AC_WINDOWS.map(function (w) {
+			return '<button type="button" role="radio" data-val="' + w[0] + '" aria-checked="' + (state.acWindow === w[0]) + '">' + w[1] + '</button>';
+		}).join('') + '</div>';
+		if (st === null) { head.innerHTML = segHtml; grid.innerHTML = '<div class="loading">Loading aircraft statistics...</div>'; tiles.innerHTML = ''; bindAcSeg(); return; }
+		if (st === false || !st.windows) {
+			head.innerHTML = '';
+			tiles.innerHTML = '';
+			grid.innerHTML = '<div class="banner">' + icon('alert') + '<div><b>No aircraft statistics yet.</b> The aircraft log reads the decoder\'s aircraft.json. ' +
+				'If it cannot find it, set <code>AIRCRAFT_DIR</code> in <code>/etc/default/graphs1090-ui</code>.</div></div>';
+			return;
+		}
+		var key = state.acWindow, w = st.windows[key] || st.windows.today, label = AC_WINDOWS.filter(function (x) { return x[0] === key; })[0][1].toLowerCase();
+		head.innerHTML = segHtml + '<span class="meta">tracking since ' + esc(st.since ? fmtTime(st.since, { year: true, dateOnly: true }) : '-') +
+			' · ' + esc(fmtCount(st.windows.all.unique)) + ' aircraft logged' + (st.source ? ' · ' + esc(st.source) : '') + '</span>';
+		bindAcSeg();
+
+		tiles.className = 'today';
+		tiles.innerHTML = statCells('', [
+			{ k: 'Different aircraft', icon: 'plane', v: esc(fmtCount(w.unique)) },
+			{ k: 'First time seen', icon: 'sparkles', v: esc(fmtCount(w.new)), s: key === 'all' ? '' : 'never seen before' },
+			{ k: 'Types', icon: 'tag', v: esc(fmtCount(w.types_count)) },
+			{ k: 'Callsigns', icon: 'list', v: esc(fmtCount(w.flights)) },
+			{ k: 'Visits', icon: 'repeat', v: esc(fmtCount(w.visits)), s: w.unique ? (w.visits / w.unique).toFixed(1) + ' per aircraft' : '', title: 'A visit ends when an aircraft is not heard for 30 minutes' },
+			{ k: 'Military', icon: 'shield', v: esc(fmtCount(w.military)) },
+		]);
+
+		var html = '';
+		var topT = (w.types || [])[0];
+		html += acCard('Aircraft types', 'tag',
+			table([{ h: '#', cls: 'rank' }, { h: 'Type' }, { h: 'Description' }, { h: 'Aircraft', cls: 'num' }],
+				(w.types || []).map(function (t, i) {
+					return { bar: topT ? t.n / topT.n : 0, cells: [String(i + 1), '<span class="mono">' + esc(t.type) + '</span>', '<span class="dim">' + esc(t.desc || '') + '</span>', esc(fmtCount(t.n))] };
+				}), 'No type information. Types need readsb with an aircraft database (--db-file).'), 'by different aircraft');
+		var topO = (w.operators || [])[0];
+		html += acCard('Operators', 'building',
+			table([{ h: '#', cls: 'rank' }, { h: 'Code' }, { h: 'Airline' }, { h: 'Aircraft', cls: 'num' }, { h: 'Flights', cls: 'num' }],
+				(w.operators || []).map(function (o, i) {
+					return { bar: topO ? o.n / topO.n : 0, cells: [String(i + 1), '<span class="mono">' + esc(o.op) + '</span>', '<span class="dim">' + esc(AIRLINES[o.op] || '') + '</span>', esc(fmtCount(o.n)), esc(fmtCount(o.flights))] };
+				}), 'No airline callsigns yet'), 'from callsigns');
+		html += acCard('Seen most often', 'repeat',
+			table([{ h: '#', cls: 'rank' }, { h: 'Aircraft' }, { h: 'Type' }, { h: 'Visits', cls: 'num' }, { h: 'Days', cls: 'num' }],
+				(w.regulars || []).map(function (a, i) { return { cells: [String(i + 1), acName(a), typeCell(a), esc(fmtCount(a.visits)), esc(fmtCount(a.days))] }; })),
+			'a visit ends after 30 min unheard');
+		html += acCard('Furthest', 'crosshair',
+			table([{ h: '#', cls: 'rank' }, { h: 'Aircraft' }, { h: 'Type' }, { h: 'Distance', cls: 'num' }],
+				(w.furthest || []).map(function (a, i) { return { cells: [String(i + 1), acName(a), typeCell(a), esc(distStr(a.value))] }; })), '');
+		html += acCard('Highest', 'mountain',
+			table([{ h: '#', cls: 'rank' }, { h: 'Aircraft' }, { h: 'Type' }, { h: 'Altitude', cls: 'num' }],
+				(w.highest || []).map(function (a, i) { return { cells: [String(i + 1), acName(a), typeCell(a), esc(Math.round(a.value).toLocaleString('en-US')) + ' ft'] }; })), '');
+		html += acCard('Fastest', 'zap',
+			table([{ h: '#', cls: 'rank' }, { h: 'Aircraft' }, { h: 'Type' }, { h: 'Ground speed', cls: 'num' }],
+				(w.fastest || []).map(function (a, i) { return { cells: [String(i + 1), acName(a), typeCell(a), esc(fmtNum(a.value, 0)) + ' kt'] }; })), '');
+		html += acCard('Range by direction', 'compass', polarSvg(w.sectors, st.windows.all.sectors, key) , label + ' vs all time', { pad: true });
+		html += acCard('Altitudes', 'mountain', altSvg(w.altitudes), 'share of time at each altitude, ' + label, { pad: true });
+		html += acCard('First time seen', 'sparkles',
+			table([{ h: 'Aircraft' }, { h: 'Type' }, { h: 'First seen', cls: 'num' }],
+				(w.newest || []).map(function (a) { return { cells: [acName(a), typeCell(a), '<span title="' + esc(fmtTime(a.first, { year: true })) + '">' + esc(fmtAgoTs(a.first)) + '</span>'] }; }),
+				'No new aircraft in this period'), 'newest first');
+		html += acCard('Rare types', 'trophy',
+			table([{ h: 'Type' }, { h: 'Aircraft' }, { h: 'Last seen', cls: 'num' }],
+				(w.rare || []).map(function (a) { return { cells: ['<span class="mono">' + esc(a.type) + '</span> <span class="dim">' + esc(a.desc || '') + '</span>', acName(a), esc(fmtAgoTs(a.last))] }; }),
+				'No one-of-a-kind types in this period'), 'only one of its type ever seen');
+		html += acCard('Military', 'shield',
+			table([{ h: 'Aircraft' }, { h: 'Type' }, { h: 'Last seen', cls: 'num' }],
+				(w.military_list || []).map(function (a) { return { cells: [acName(a), typeCell(a), esc(fmtAgoTs(a.last))] }; }),
+				'No military aircraft in this period'), 'from the aircraft database flags');
+		html += acCard('Aircraft per day', 'calendar', dailySvg(st.daily || []), 'last 90 days', { pad: true, wide: true });
+		html += acCard('Aircraft by hour', 'clock', hourSvg(st.hourly_today || {}, st.hourly_typical || {}), 'today vs the 4-week average', { pad: true, wide: true });
+		grid.innerHTML = html;
+	}
+
+	function bindAcSeg() {
+		each($('ac-head').querySelectorAll('.seg button'), function (b) {
+			b.onclick = function () {
+				state.acWindow = b.dataset.val;
+				save('g1090ui-acwin', state.acWindow);
+				renderAircraft();
+			};
+		});
+	}
+
+	// ---- small SVG charts for the aircraft page
+
+	function niceStep(max, target) {
+		var raw = max / target, p = Math.pow(10, Math.floor(Math.log10(raw)));
+		var m = raw / p;
+		return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p;
+	}
+
+	function polarSvg(sectors, allSectors, key) {
+		var keys = Object.keys(allSectors || {});
+		if (!keys.length) return '<div class="empty-tbl">Needs aircraft positions and the receiver location (receiver.json)</div>';
+		var S = 320, c = S / 2, R = 128, n = 72;
+		var maxNm = 0;
+		keys.forEach(function (k) { if (allSectors[k] > maxNm) maxNm = allSectors[k]; });
+		var maxU = nmTo(maxNm), step = niceStep(maxU, 4), top = Math.ceil(maxU / step) * step;
+		var scale = function (nm) { return Math.min(1, nmTo(nm) / top) * R; };
+		function poly(sec) {
+			var pts = [];
+			for (var i = 0; i < n; i++) {
+				var r = scale(sec[String(i)] || 0), a = (i * 5 + 2.5 - 90) * Math.PI / 180;
+				pts.push((c + r * Math.cos(a)).toFixed(1) + ',' + (c + r * Math.sin(a)).toFixed(1));
+			}
+			return pts.join(' ');
+		}
+		var h = '<svg class="svgchart" viewBox="0 0 ' + S + ' ' + S + '" style="max-width:420px;margin:0 auto" role="img" aria-label="Maximum range in each direction">';
+		for (var d = step; d <= top + 1e-9; d += step) {
+			var rr = d / top * R;
+			h += '<circle class="grid-l" cx="' + c + '" cy="' + c + '" r="' + rr.toFixed(1) + '"/>';
+			h += '<text x="' + (c + 3) + '" y="' + (c - rr - 2).toFixed(1) + '">' + fmtNum(d, 0) + ' ' + rangeUnit().u + '</text>';
+		}
+		h += '<path class="grid-l" d="M' + c + ' ' + (c - R) + 'V' + (c + R) + 'M' + (c - R) + ' ' + c + 'H' + (c + R) + '"/>';
+		[['N', c, c - R - 6], ['E', c + R + 8, c + 3], ['S', c, c + R + 13], ['W', c - R - 8, c + 3]].forEach(function (l) {
+			h += '<text x="' + l[1] + '" y="' + l[2] + '" text-anchor="middle">' + l[0] + '</text>';
+		});
+		h += '<polygon points="' + poly(allSectors) + '" fill="' + alpha(cssVar('--fg'), 0.06) + '" stroke="' + cssVar('--muted') + '" stroke-width="1" stroke-dasharray="3 3"/>';
+		if (key !== 'all' && sectors && Object.keys(sectors).length) {
+			h += '<polygon points="' + poly(sectors) + '" fill="' + alpha(C(1), 0.2) + '" stroke="' + C(1) + '" stroke-width="1.5"/>';
+		}
+		h += '<circle cx="' + c + '" cy="' + c + '" r="2.5" fill="' + cssVar('--fg') + '"/></svg>';
+		h += '<div class="legend-inline">' + (key !== 'all' ? '<span><i style="background:' + C(1) + '"></i>' + esc(AC_WINDOWS.filter(function (x) { return x[0] === key; })[0][1]) + '</span>' : '') +
+			'<span><i style="background:' + alpha(cssVar('--fg'), 0.2) + ';outline:1px dashed ' + cssVar('--muted') + '"></i>All time</span>' +
+			'<span>furthest ever ' + esc(distStr(maxNm)) + '</span></div>';
+		return h;
+	}
+
+	function altSvg(alts) {
+		var keys = Object.keys(alts || {});
+		if (!keys.length) return '<div class="empty-tbl">No altitude data yet</div>';
+		var maxB = 0, total = 0;
+		keys.forEach(function (k) { total += alts[k]; if (+k > maxB) maxB = +k; });
+		maxB = Math.max(maxB, 40);
+		var W = 600, H = 170, pad = 22, bw = (W - 10) / (maxB + 1), maxV = 0;
+		for (var b = 0; b <= maxB; b++) maxV = Math.max(maxV, (alts[String(b)] || 0) / total);
+		var h = '<svg class="svgchart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Share of time spent at each altitude">';
+		for (var i = 0; i <= maxB; i++) {
+			var v = (alts[String(i)] || 0) / total, bh = maxV ? v / maxV * (H - pad - 6) : 0;
+			h += '<rect class="bar" x="' + (5 + i * bw + 0.5).toFixed(1) + '" y="' + (H - pad - bh).toFixed(1) + '" width="' + Math.max(1, bw - 1.5).toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="1.5" fill="' + C(1) + '" fill-opacity=".75">' +
+				'<title>' + fmtNum(i * 1000, 0) + ' - ' + fmtNum(i * 1000 + 999, 0) + ' ft: ' + (100 * v).toFixed(1) + '%</title></rect>';
+		}
+		h += '<line class="grid-l" x1="5" x2="' + (W - 5) + '" y1="' + (H - pad) + '" y2="' + (H - pad) + '"/>';
+		for (var k = 0; k <= maxB; k += 10) h += '<text x="' + (5 + k * bw + bw / 2).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle">' + (k ? k + 'k ft' : 'ground') + '</text>';
+		return h + '</svg>';
+	}
+
+	function dailySvg(days) {
+		if (!days.length) return '<div class="empty-tbl">No days logged yet</div>';
+		var W = 1000, H = 170, pad = 22, n = days.length, bw = (W - 10) / Math.max(n, 30), maxV = 0;
+		days.forEach(function (d) { if (d.unique > maxV) maxV = d.unique; });
+		var step = niceStep(maxV || 1, 3);
+		var h = '<svg class="svgchart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Different aircraft per day">';
+		for (var g = step; g <= maxV; g += step) {
+			var gy = H - pad - g / maxV * (H - pad - 8);
+			h += '<line class="grid-l" x1="5" x2="' + (W - 5) + '" y1="' + gy.toFixed(1) + '" y2="' + gy.toFixed(1) + '" stroke-dasharray="2 4"/><text x="' + (W - 6) + '" y="' + (gy - 3).toFixed(1) + '" text-anchor="end">' + fmtCount(g) + '</text>';
+		}
+		days.forEach(function (d, i) {
+			var x = 5 + i * bw + 1, uh = maxV ? d.unique / maxV * (H - pad - 8) : 0, nh = maxV ? d.new / maxV * (H - pad - 8) : 0;
+			var tip = d.day + ': ' + fmtCount(d.unique) + ' aircraft, ' + fmtCount(d.new) + ' first time';
+			h += '<g><title>' + esc(tip) + '</title><rect class="bar" x="' + x.toFixed(1) + '" y="' + (H - pad - uh).toFixed(1) + '" width="' + Math.max(1, bw - 2).toFixed(1) + '" height="' + (uh - nh).toFixed(1) + '" rx="1.5" fill="' + cssVar('--muted') + '" fill-opacity=".5"/>' +
+				'<rect class="bar" x="' + x.toFixed(1) + '" y="' + (H - pad - nh).toFixed(1) + '" width="' + Math.max(1, bw - 2).toFixed(1) + '" height="' + nh.toFixed(1) + '" rx="1.5" fill="' + C(1) + '"/></g>';
+		});
+		h += '<line class="grid-l" x1="5" x2="' + (W - 5) + '" y1="' + (H - pad) + '" y2="' + (H - pad) + '"/>';
+		[0, Math.floor((n - 1) / 2), n - 1].forEach(function (i, j) {
+			var dt = new Date(days[i].day + 'T12:00:00');
+			h += '<text x="' + (5 + i * bw + bw / 2).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="' + (j === 0 ? 'start' : j === 2 ? 'end' : 'middle') + '">' + esc(dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })) + '</text>';
+		});
+		h += '</svg><div class="legend-inline"><span><i style="background:' + cssVar('--muted') + ';opacity:.5"></i>Seen before</span><span><i style="background:' + C(1) + '"></i>First time</span></div>';
+		return h;
+	}
+
+	function hourSvg(today, typical) {
+		var W = 1000, H = 160, pad = 22, bw = (W - 10) / 24, maxV = 0, nowH = new Date().getHours();
+		for (var i = 0; i < 24; i++) maxV = Math.max(maxV, today[String(i)] || 0, typical[String(i)] || 0);
+		if (!maxV) return '<div class="empty-tbl">No hourly data yet</div>';
+		var y = function (v) { return H - pad - v / maxV * (H - pad - 8); };
+		var h = '<svg class="svgchart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Different aircraft per hour">';
+		for (var j = 0; j < 24; j++) {
+			var v = today[String(j)] || 0, x = 5 + j * bw + 2;
+			h += '<rect class="bar" x="' + x.toFixed(1) + '" y="' + y(v).toFixed(1) + '" width="' + (bw - 4).toFixed(1) + '" height="' + (H - pad - y(v)).toFixed(1) + '" rx="2" fill="' + C(1) + '" fill-opacity="' + (j === nowH ? 0.45 : 0.8) + '">' +
+				'<title>' + j + ':00 - ' + j + ':59: ' + v + ' aircraft today, ' + (typical[String(j)] || 0) + ' typical</title></rect>';
+		}
+		var pts = [];
+		for (var k = 0; k < 24; k++) if (typical[String(k)] != null) pts.push((5 + k * bw + bw / 2).toFixed(1) + ',' + y(typical[String(k)]).toFixed(1));
+		if (pts.length > 1) h += '<polyline points="' + pts.join(' ') + '" fill="none" stroke="' + cssVar('--muted') + '" stroke-width="1.5" stroke-dasharray="5 4"/>';
+		h += '<line class="grid-l" x1="5" x2="' + (W - 5) + '" y1="' + (H - pad) + '" y2="' + (H - pad) + '"/>';
+		for (var t = 0; t < 24; t += 3) h += '<text x="' + (5 + t * bw + bw / 2).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle">' + (t < 10 ? '0' : '') + t + ':00</text>';
+		h += '</svg><div class="legend-inline"><span><i style="background:' + C(1) + '"></i>Today</span><span><i style="background:none;border-top:2px dashed ' + cssVar('--muted') + ';height:0;border-radius:0"></i>Typical (last 4 weeks)</span></div>';
+		return h;
+	}
+
 	// ------------------------------------------------------------ controls
 
 	function toLocalInput(t) {
@@ -1676,10 +2157,9 @@
 	}
 
 	function bindControls() {
-		$('btn-prev').onclick = function () { shift(-1); };
-		$('btn-next').onclick = function () { shift(1); };
 		$('status').onclick = goLive;
 		$('btn-range').onclick = function (e) { e.stopPropagation(); openRange(); };
+		buildTabs();
 		$('btn-settings').onclick = function (e) { e.stopPropagation(); openSettings(); };
 		$('btn-theme').onclick = function () {
 			var light = !isLight();
@@ -1690,7 +2170,7 @@
 			if (state.manifest) render();
 		};
 		$('drawer-close').onclick = closeInfo;
-		$('drawer-bd').onclick = closeInfo;
+		$('drawer-bd').addEventListener('pointerdown', function (e) { e.preventDefault(); closeInfo(); });
 		updateThemeIcon();
 		var rt;
 		window.addEventListener('resize', function () {
@@ -1733,6 +2213,7 @@
 				return;
 			}
 			buildLayout();
+			setTab(state.tab, true);
 			refresh();
 		}).catch(function () {
 			state.offline = true;

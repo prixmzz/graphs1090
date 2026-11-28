@@ -476,12 +476,47 @@ def log(msg):
     sys.stderr.flush()
 
 
+def start_aircraft_log(cfg):
+    if not truthy(cfg.get("AIRCRAFT_LOG", "yes")):
+        return None
+    try:
+        if APP_DIR not in sys.path:
+            sys.path.insert(0, APP_DIR)
+        from aircraft_log import AircraftLog
+        return AircraftLog(cfg, log)
+    except Exception as e:
+        log("aircraft log disabled: %s" % e)
+        return None
+
+
+def write_stats(cfg, alog):
+    try:
+        data = alog.stats()
+    except Exception as e:
+        log("stats failed: %s" % e)
+        return
+    out_dir = data_dir(cfg)
+    os.makedirs(out_dir, exist_ok=True)
+    write_atomic(os.path.join(out_dir, "stats.json"), json.dumps(data, separators=(",", ":")))
+
+
 def daemon():
     cfg = load_config()
     start_http(cfg)
+    alog = start_aircraft_log(cfg)
     last = {}
+    last_poll = last_stats = 0
     while True:
         now = time.time()
+        if alog and now - last_poll >= 10:
+            last_poll = now
+            try:
+                alog.poll()
+            except Exception as e:
+                log("aircraft log poll failed: %s" % e)
+        if alog and now - last_stats >= 60:
+            last_stats = now
+            write_stats(cfg, alog)
         due = [t[0] for t in TIERS if now - last.get(t[0], 0) >= t[3]]
         if due:
             try:
@@ -490,7 +525,7 @@ def daemon():
                 log("export failed: %s" % e)
             for name in due:
                 last[name] = now
-        time.sleep(15)
+        time.sleep(2)
 
 
 def main(argv):

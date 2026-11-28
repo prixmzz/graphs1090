@@ -8,6 +8,8 @@ SyslogIdentifier=graphs1090-ui
 # runs as root like graphs1090, because /run/collectd is often root-only;
 # the file system stays read-only apart from /run/graphs1090-ui
 RuntimeDirectory=graphs1090-ui
+# the aircraft log database lives in /var/lib/graphs1090-ui
+StateDirectory=graphs1090-ui
 RuntimeDirectoryMode=0755
 Nice=19
 IOSchedulingClass=idle

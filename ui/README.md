@@ -3,12 +3,16 @@
 An interactive page for your graphs1090 data. It runs **next to** graphs1090 as
 its own service, and the classic graphs1090 page keeps working as before.
 
-- Any time range from the last hour to all time, plus custom dates
+- Tabs: Overview, Graphs, Aircraft and System
+- A timeline strip for the time range: drag the window, pull its edges, or use the 1h to All buttons
 - Drag across a chart to zoom in; finer detail loads automatically
-- Hover for exact values; summary cards with trends
+- Aircraft statistics: different aircraft per day, types, operators, regulars, records
+  (furthest, highest, fastest), first-time and rare aircraft, military, range by direction,
+  altitudes and activity by hour
+- Optional comparison with the previous period or last week, and optional smoothing
 - An ⓘ panel on every chart explains what it shows, what each line means and
   which RRD file the data comes from
-- Optional smoothing, light / dark theme, CSV download, full-screen charts
+- Light / dark theme, CSV download, full-screen charts
 
 ## Install
 
@@ -40,6 +44,11 @@ writes compact JSON to `/run/graphs1090-ui/`. It refreshes the recent data every
 | ~9 h | 3 years | every 12 h |
 | ~2 days | 18 years | daily |
 
+For the Aircraft tab it also reads the decoder's `aircraft.json` every 10 seconds
+and keeps a small log in `/var/lib/graphs1090-ui/aircraft.db` (one write a minute).
+Aircraft types and registrations need readsb with an aircraft database
+(`--db-file`), which ultrafeeder and adsb.im images use.
+
 The same service runs a small built-in web server on port 8542, so no web
 server setup is needed. Set `HTTP_PORT=0` to turn it off.
 
@@ -50,9 +59,11 @@ server setup is needed. Set `HTTP_PORT=0` to turn it off.
 - `HTTP_PORT`, `HTTP_BIND`: the built-in web server
 - `CLASSIC_URL`: where the header's "Classic" link points
 - `RRD_DIR`: the collectd data folder (autodetected by default)
+- `AIRCRAFT_LOG`: `no` turns the aircraft log off
+- `AIRCRAFT_DIR`: the folder with `aircraft.json` (autodetected by default)
 
 Units, page title and colour scheme come from graphs1090's own
-`/etc/default/graphs1090` (`range=`, `fahrenheit=`, `WWW_HEADER=`, …).
+`/etc/default/graphs1090` (`range=`, `fahrenheit=`, `WWW_HEADER=` and so on).
 
 ## Uninstall
 

@@ -19,3 +19,9 @@ DATA_DIR=/run/graphs1090-ui
 
 # collectd RRD directory, leave empty to autodetect like graphs1090 does
 RRD_DIR=
+
+# aircraft log for the Aircraft tab (types, leaderboards, records)
+# reads the decoder's aircraft.json every 10 s; database in /var/lib/graphs1090-ui
+AIRCRAFT_LOG=yes
+# folder holding aircraft.json, leave empty to autodetect
+AIRCRAFT_DIR=
