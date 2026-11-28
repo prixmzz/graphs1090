@@ -10,7 +10,7 @@ Detail is kept per hour for KEEP_HOURLY_DAYS and per day for KEEP_DAYS, so
 statistics can be worked out for any time range: hourly tables for recent
 ranges, daily tables for older ones.
 
-Writes are batched: one commit per minute, so an SD card is not worn down.
+Writes are batched into one commit every 15 seconds.
 """
 
 import json
@@ -157,7 +157,7 @@ class AircraftLog:
                 self._track(ac, now)
             except (sqlite3.Error, ValueError, TypeError) as e:
                 self.log("aircraft log: %s" % e)
-        if time.time() - self.last_commit >= 60:
+        if time.time() - self.last_commit >= 15:
             self.commit()
         return True
 
@@ -282,7 +282,7 @@ class AircraftLog:
 
     # ---------------------------------------------------------- right now
 
-    def current(self):
+    def current(self, limit=25):
         cur = []
         snap = self.snapshot
         if snap:
@@ -300,7 +300,7 @@ class AircraftLog:
                 })
         cur.sort(key=lambda a: -(a["dist"] or -1))
         return {"count": len(cur), "with_pos": sum(1 for a in cur if a["dist"] is not None),
-                "military": sum(1 for a in cur if a["mil"]), "list": cur[:25]}
+                "military": sum(1 for a in cur if a["mil"]), "list": cur[:limit] if limit else cur}
 
 
 # ---------------------------------------------------------------- statistics for a time range

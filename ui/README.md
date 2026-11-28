@@ -3,16 +3,23 @@
 An interactive page for your graphs1090 data. It runs **next to** graphs1090 as
 its own service, and the classic graphs1090 page keeps working as before.
 
+> **Warning: not optimised for SD cards or hard disk drives.** graphs1090-ui
+> refreshes its data every few seconds and commits the aircraft log every 15
+> seconds. That is fine on an SSD or NVMe drive, but it causes a lot of small
+> writes that wear out SD cards and keep hard drives busy. If you run it on a
+> Raspberry Pi with an SD card, expect a shorter card life.
+
 - Tabs: Overview, Graphs, Aircraft and System
 - A timeline strip for the time range: drag the window, pull its edges, or use the 1h to All buttons
 - Drag across a chart to zoom in; finer detail loads automatically
 - Aircraft statistics: different aircraft per day, types, operators, regulars, records
-  (furthest, highest, fastest), first-time and rare aircraft, military, range by direction,
-  altitudes and activity by hour
-- Optional comparison with the previous period or last week, and optional smoothing
+  (furthest, highest, fastest), first-time and rare aircraft, military, altitudes and
+  activity by hour
+- Optional smoothing
 - An ⓘ panel on every chart explains what it shows, what each line means and
   which RRD file the data comes from
-- Light / dark theme, CSV download, full-screen charts
+- Light / dark theme, full-screen charts, Flightradar24 links on aircraft
+- Export everything as CSV or JSON, and a public read-only [API](API.md)
 
 ## Install
 
@@ -33,27 +40,36 @@ Run the same command again to update.
 The `graphs1090-ui` service (`graphs1090-ui.py daemon`) reads the collectd RRD
 files graphs1090 maintains, using `rrdtool xport`. It only reads them, and
 writes compact JSON to `/run/graphs1090-ui/`. It refreshes the recent data every
-2 minutes and the long-term data less often:
+30 seconds and the long-term data less often:
 
 | resolution | covers | refreshed |
 |---|---|---|
-| 1 min | 48 hours | every 2 min |
-| 3 min | 8 days | every 6 min |
-| 15 min | 32 days | every 30 min |
-| ~1.5 h | 6 months | every 3 h |
-| ~9 h | 3 years | every 12 h |
-| ~2 days | 18 years | daily |
+| 1 min | 48 hours | every 30 s |
+| 3 min | 8 days | every 2 min |
+| 15 min | 32 days | every 10 min |
+| ~1.5 h | 6 months | every 30 min |
+| ~9 h | 3 years | every 3 h |
+| ~2 days | 18 years | every 6 h |
 
-For the Aircraft tab it also reads the decoder's `aircraft.json` every 10 seconds
-and keeps a small log in `/var/lib/graphs1090-ui/aircraft.db` (one write a minute).
+collectd itself only stores a new point once a minute, so the newest point is
+at most about a minute and a half old.
+
+For the Aircraft tab it also reads the decoder's `aircraft.json` every 5 seconds
+and keeps a log in `/var/lib/graphs1090-ui/aircraft.db` (committed every 15 seconds).
 Aircraft types and registrations need readsb with an aircraft database
 (`--db-file`), which ultrafeeder and adsb.im images use.
 Aircraft statistics follow the time range menu. Preset ranges are worked out every
-minute or so; custom ranges are calculated on request by the built-in web server
+15 seconds to 15 minutes depending on their length; custom ranges are calculated on request by the built-in web server
 (port 8542). Hourly detail is kept for 90 days, daily detail for about two years.
 
 The same service runs a small built-in web server on port 8542, so no web
 server setup is needed. Set `HTTP_PORT=0` to turn it off.
+
+## API
+
+The built-in server has a read-only JSON / CSV API: status, time series,
+aircraft statistics, aircraft right now and the full aircraft log. See
+[API.md](API.md).
 
 ## Settings
 

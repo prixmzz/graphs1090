@@ -58,9 +58,9 @@ fi
 mkdir -p "$IPATH"
 rm -rf "$IPATH/html"
 cp -r "$SRC/html" "$IPATH/html"
-cp "$SRC/graphs1090-ui.py" "$SRC/aircraft_log.py" "$SRC/version" "$SRC/nginx-graphs1090-ui.conf" "$SRC/uninstall.sh" "$IPATH/"
+cp "$SRC/graphs1090-ui.py" "$SRC/aircraft_log.py" "$SRC/api.py" "$SRC/version" "$SRC/nginx-graphs1090-ui.conf" "$SRC/uninstall.sh" "$IPATH/"
 cp "$SRC/default" "$IPATH/default-config"
-chmod 644 "$IPATH/aircraft_log.py"
+chmod 644 "$IPATH/aircraft_log.py" "$IPATH/api.py"
 chmod 755 "$IPATH/graphs1090-ui.py" "$IPATH/uninstall.sh"
 if [[ ! -f /etc/default/graphs1090-ui ]]; then
     cp "$SRC/default" /etc/default/graphs1090-ui

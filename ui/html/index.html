@@ -37,6 +37,9 @@
 			<button class="status" id="status" title="Jump back to the latest data" aria-live="polite">
 				<span class="dot ring"></span><span id="status-word">Loading</span><span class="t" id="status-age"></span>
 			</button>
+			<button class="icon-btn" id="btn-export" title="Export data" aria-label="Export data" aria-haspopup="menu" aria-expanded="false">
+				<svg class="i" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+			</button>
 			<button class="icon-btn" id="btn-theme" title="Switch theme" aria-label="Switch theme">
 				<svg class="i" viewBox="0 0 24 24" id="theme-icon"></svg>
 			</button>
@@ -50,10 +53,15 @@
 		<div class="banner" id="banner" role="status" hidden></div>
 		<div class="loading" id="loading">Loading graphs...</div>
 		<div class="tab" id="tab-overview" role="tabpanel">
-			<section class="tiles" id="tiles" aria-label="Summary"></section>
-			<section class="today" id="today" aria-label="Today" hidden></section>
-			<div id="overview-sections"></div>
-			<div class="grid" id="ov-tables"></div>
+			<section class="tiles" id="tiles" aria-label="Headline numbers"></section>
+			<div class="ov-grid">
+				<div class="ov-main" id="overview-sections"></div>
+				<div class="card health" id="health-card" hidden></div>
+			</div>
+			<div class="ov-grid ov-grid-b">
+				<div class="card" id="highlights-card" hidden></div>
+				<div class="card" id="now-card" hidden></div>
+			</div>
 		</div>
 		<div class="tab" id="tab-graphs" role="tabpanel" hidden>
 			<nav class="toc" id="toc" aria-label="Sections"></nav>
@@ -71,6 +79,7 @@
 	<footer class="foot" id="foot"></footer>
 
 	<div class="pop" id="range-pop" role="menu" aria-label="Time range" hidden></div>
+	<div class="pop" id="export-pop" role="menu" aria-label="Export data" hidden></div>
 	<div class="pop" id="settings-pop" role="dialog" aria-label="View options" hidden></div>
 	<div class="drawer-bd" id="drawer-bd" hidden></div>
 	<aside class="drawer" id="drawer" role="dialog" aria-labelledby="drawer-title" hidden>

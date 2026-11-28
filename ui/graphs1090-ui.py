@@ -35,12 +35,12 @@ G1090_CONFIG = os.environ.get("GRAPHS1090_CONFIG", "/etc/default/graphs1090")
 # Each tier asks for slightly less than its RRA holds so rrdtool picks it.
 TIERS = [
     # name, span seconds, step hint, refresh every N seconds
-    ("2d", 2 * 86400, 60, 120),
-    ("8d", 8 * 86400, 180, 360),
-    ("32d", 32 * 86400, 900, 1800),
-    ("185d", 185 * 86400, 5280, 3 * 3600),
-    ("1110d", 1110 * 86400, 31980, 12 * 3600),
-    ("6660d", 6660 * 86400, 192060, 24 * 3600),
+    ("2d", 2 * 86400, 60, 30),
+    ("8d", 8 * 86400, 180, 120),
+    ("32d", 32 * 86400, 900, 600),
+    ("185d", 185 * 86400, 5280, 1800),
+    ("1110d", 1110 * 86400, 31980, 3 * 3600),
+    ("6660d", 6660 * 86400, 192060, 6 * 3600),
 ]
 TIER_BY_NAME = {t[0]: t for t in TIERS}
 
@@ -420,40 +420,36 @@ class Handler(BaseHTTPRequestHandler):
     def do_HEAD(self):
         self.do_GET(head=True)
 
-    def api_stats(self, query):
-        """Aircraft statistics for a custom range: /api/stats?from=<unix>&to=<unix>"""
+    alog = None
+
+    def api(self, path, query, head):
         try:
-            from urllib.parse import parse_qs
-            from aircraft_log import open_reader, range_stats
-            qs = parse_qs(query)
-            t_from, t_to = int(qs["from"][0]), int(qs["to"][0])
-            db = open_reader(self.cfg)
-            if db is None:
-                self.send_error(404)
-                return
-            try:
-                data = range_stats(db, t_from, t_to)
-            finally:
-                db.close()
-            body = json.dumps(data, separators=(",", ":")).encode()
-        except (KeyError, ValueError, IndexError):
-            self.send_error(400)
-            return
+            import api
+            code, ctype, body = api.handle(path, query, {"data_dir": self.data_dir, "cfg": self.cfg, "alog": self.alog})
         except Exception as e:
-            log("api stats failed: %s" % e)
-            self.send_error(500)
-            return
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
+            log("api %s failed: %s" % (path, e))
+            code, ctype, body = 500, "application/json", b'{"error":"internal error"}'
+        if ctype.startswith("application/json") and "gzip" in self.headers.get("Accept-Encoding", "") and len(body) > 2048:
+            body, enc = gzip.compress(body, 5), "gzip"
+        else:
+            enc = None
+        self.send_response(code)
+        self.send_header("Content-Type", ctype.split("; name=")[0])
+        if "; name=" in ctype:
+            self.send_header("Content-Disposition", 'attachment; filename="%s"' % ctype.split("; name=")[1])
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-cache")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        if enc:
+            self.send_header("Content-Encoding", enc)
         self.end_headers()
-        self.wfile.write(body)
+        if not head:
+            self.wfile.write(body)
 
     def do_GET(self, head=False):
         path, _, query = self.path.partition("?")
-        if path == "/api/stats":
-            self.api_stats(query)
+        if path == "/api" or path.startswith("/api/"):
+            self.api(path, query, head)
             return
         if path == "/" or path == "":
             path = "/index.html"
@@ -487,12 +483,13 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
 
-def start_http(cfg):
+def start_http(cfg, alog=None):
     port = str(cfg.get("HTTP_PORT", "8542")).strip()
     if not port or port == "0":
         return
     Handler.data_dir = data_dir(cfg)
     Handler.cfg = cfg
+    Handler.alog = alog
     bind = cfg.get("HTTP_BIND", "0.0.0.0")
     try:
         srv = ThreadingHTTPServer((bind, int(port)), Handler)
@@ -526,8 +523,8 @@ def start_aircraft_log(cfg):
 
 # aircraft statistics for each range in the page's menu: (key, seconds, refresh every)
 STAT_RANGES = [
-    ("1h", 3600, 60), ("2h", 7200, 60), ("6h", 21600, 60), ("12h", 43200, 60), ("24h", 86400, 60),
-    ("48h", 172800, 120), ("7d", 7 * 86400, 300), ("30d", 30 * 86400, 600), ("1y", 365 * 86400, 1800), ("all", 0, 1800),
+    ("1h", 3600, 15), ("2h", 7200, 15), ("6h", 21600, 30), ("12h", 43200, 30), ("24h", 86400, 30),
+    ("48h", 172800, 60), ("7d", 7 * 86400, 120), ("30d", 30 * 86400, 300), ("1y", 365 * 86400, 900), ("all", 0, 900),
 ]
 
 
@@ -558,20 +555,20 @@ def write_stats(cfg, alog, last):
 
 def daemon():
     cfg = load_config()
-    start_http(cfg)
     alog = start_aircraft_log(cfg)
+    start_http(cfg, alog)
     last = {}
     last_poll = last_stats = 0
     stat_last = {}
     while True:
         now = time.time()
-        if alog and now - last_poll >= 10:
+        if alog and now - last_poll >= 5:
             last_poll = now
             try:
                 alog.poll()
             except Exception as e:
                 log("aircraft log poll failed: %s" % e)
-        if alog and now - last_stats >= 60:
+        if alog and now - last_stats >= 5:
             last_stats = now
             write_stats(cfg, alog, stat_last)
         due = [t[0] for t in TIERS if now - last.get(t[0], 0) >= t[3]]
@@ -582,7 +579,7 @@ def daemon():
                 log("export failed: %s" % e)
             for name in due:
                 last[name] = now
-        time.sleep(2)
+        time.sleep(1)
 
 
 def main(argv):
