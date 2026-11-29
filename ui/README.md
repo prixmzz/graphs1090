@@ -34,6 +34,38 @@ the one `include` line to add.
 
 Run the same command again to update.
 
+## Run it in Docker instead
+
+Use either this or the installer above, not both at once: they share port 8542
+and the aircraft history.
+
+If the installer version is running, stop it first:
+
+```
+sudo systemctl disable --now graphs1090-ui
+```
+
+Then:
+
+```
+mkdir -p ~/graphs1090-ui && cd ~/graphs1090-ui
+curl -fsSLO https://github.com/prixmzz/graphs1090/raw/master/ui/docker-compose.yml
+sudo docker compose up -d --build
+```
+
+The compose file is set up for the adsb.im image. For another setup, change the
+folders under `volumes`, and set `TZ` to your time zone so days start at your
+midnight. Settings go under `environment`. The aircraft history stays in
+`/var/lib/graphs1090-ui`, so it carries over from the installer version.
+
+Update:
+
+```
+sudo docker compose build --pull --no-cache && sudo docker compose up -d
+```
+
+Logs: `sudo docker compose logs -f`. Remove: `sudo docker compose down`.
+
 ## How it works
 
 The `graphs1090-ui` service (`graphs1090-ui.py daemon`) reads the collectd RRD

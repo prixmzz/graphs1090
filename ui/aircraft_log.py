@@ -267,6 +267,13 @@ class AircraftLog:
         self.db.execute("BEGIN")
         self.last_commit = time.time()
 
+    def close(self):
+        try:
+            self.db.execute("COMMIT")
+            self.db.close()
+        except sqlite3.Error as e:
+            self.log("aircraft log close: %s" % e)
+
     def prune(self):
         self.last_prune = time.time()
         old = day_of(time.time() - KEEP_DAYS * 86400)

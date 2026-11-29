@@ -18,6 +18,7 @@ import gzip
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -73,10 +74,20 @@ def read_shell_config(path):
     return cfg
 
 
+# settings that can also be given as environment variables (Docker)
+ENV_KEYS = {k: k for k in (
+    "HTTP_PORT", "HTTP_BIND", "CLASSIC_URL", "DATA_DIR", "STATE_DIR", "RRD_DIR", "AIRCRAFT_DIR", "AIRCRAFT_LOG",
+    "WWW_TITLE", "WWW_HEADER", "TEMP_MULTIPLIER", "HIDE_SYSTEM", "LAT", "LON")}
+ENV_KEYS.update({"RANGE": "range", "FAHRENHEIT": "fahrenheit", "DISK": "disk"})
+
+
 def load_config():
-    """graphs1090's settings (units, title, ...) overlaid with our own."""
+    """graphs1090's settings (units, title, ...), then our own file, then the environment."""
     cfg = read_shell_config(G1090_CONFIG)
     cfg.update({k: v for k, v in read_shell_config(UI_CONFIG).items() if v != ""})
+    for env, key in ENV_KEYS.items():
+        if os.environ.get(env):
+            cfg[key] = os.environ[env]
     return cfg
 
 
@@ -557,6 +568,19 @@ def daemon():
     cfg = load_config()
     alog = start_aircraft_log(cfg)
     start_http(cfg, alog)
+
+    def stop(signum, frame):
+        raise SystemExit(0)
+    signal.signal(signal.SIGTERM, stop)  # a container's first process ignores SIGTERM unless handled
+    signal.signal(signal.SIGINT, stop)
+    try:
+        run(cfg, alog)
+    finally:
+        if alog:
+            alog.close()
+
+
+def run(cfg, alog):
     last = {}
     last_poll = last_stats = 0
     stat_last = {}

@@ -1,0 +1,38 @@
+services:
+  graphs1090-ui:
+    # builds straight from GitHub, so this file is all you need
+    build: https://github.com/prixmzz/graphs1090.git#master:ui
+    image: graphs1090-ui
+    container_name: graphs1090-ui
+    restart: unless-stopped
+    ports:
+      - "8542:8542"
+    environment:
+      TZ: Europe/London
+      # RANGE: nautical          # nautical, statute or metric
+      # FAHRENHEIT: "1"
+      # WWW_HEADER: My station
+      # CLASSIC_URL: /graphs1090/
+      # RRD_DIR:                 # only if the data is not found by itself
+      # AIRCRAFT_DIR:
+    volumes:
+      # aircraft history; same folder as the non-Docker install, so it carries over
+      - /var/lib/graphs1090-ui:/var/lib/graphs1090-ui
+      # where the data is, read only. Keep the ONE block that matches your setup.
+      # adsb.im image:
+      - /run/adsb-feeder-ultrafeeder:/run/adsb-feeder-ultrafeeder:ro
+      # graphs1090 and readsb installed directly on this machine:
+      # - /run/collectd:/run/collectd:ro
+      # - /var/lib/collectd/rrd:/var/lib/collectd/rrd:ro
+      # - /run/readsb:/run/readsb:ro
+    # nothing but the aircraft history and memory is writable
+    read_only: true
+    tmpfs:
+      - /run/graphs1090-ui
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - DAC_READ_SEARCH   # the data folders are often readable by root only
