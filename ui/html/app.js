@@ -711,6 +711,13 @@
 		body.appendChild(statEl);
 		card.appendChild(body);
 		state.charts[def.id] = { def: def, card: card, el: chartEl, now: nowEl, unit: unitEl, legend: legend, stat: statEl, u: null, legendItems: [] };
+		// keep the graph exactly as wide as its card, whatever changed the width
+		if (window.ResizeObserver) {
+			var rc = state.charts[def.id];
+			new ResizeObserver(function () {
+				if (rc.u && rc.el.clientWidth && rc.u.width !== rc.el.clientWidth) requestAnimationFrame(function () { resizeChart(rc); });
+			}).observe(chartEl);
+		}
 		return card;
 	}
 
@@ -983,7 +990,7 @@
 		return !(adv && !settings.showAdv);
 	}
 
-	// group dense data into ~2 px buckets: the line shows the average, a faint band the lowest to highest value
+	// group dense data into ~2 px buckets: the line shows the average
 	function makeBuckets(x, nb) {
 		var n = x.length, idx = [], bx = [];
 		for (var b = 0; b < nb; b++) {
@@ -1042,16 +1049,11 @@
 		var prep = function (a, skip, how) { var r = bAgg(a, B, how); return skip ? r : smoothArr(r, half); };
 		var spline = half > 0 && uPlot.paths && uPlot.paths.spline ? uPlot.paths.spline() : null;
 
-		// the main series gets a faint band with the lowest and highest value behind each point
+		// the main series is drawn slightly thicker
 		var mainIdx = -1;
 		spec.lines.forEach(function (l, i) { if (mainIdx < 0 && l.grad) mainIdx = i; });
 		if (mainIdx < 0) spec.lines.forEach(function (l, i) { if (mainIdx < 0 && !l.solid && !l.cmp && !l.dash && any(l.data)) mainIdx = i; });
 		var bands = (spec.bands || []).slice();
-		if (B && mainIdx >= 0) {
-			var ml = spec.lines[mainIdx];
-			bands.push({ label: ml.label + ' range', color: ml.color, hi: ml.data, lo: ml.data, a: 0.13, env: true, desc: 'Lowest to highest value within each point on screen.' });
-		}
-
 		var data = [X], series = [{}], ubands = [], rows = [], legendItems = [];
 		bands.forEach(function (b) {
 			if (!any(b.hi) || !any(b.lo)) return;
