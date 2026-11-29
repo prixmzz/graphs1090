@@ -32,7 +32,7 @@
 		cache: {},
 		charts: {},
 		vis: load('g1090ui-vis', {}),
-		collapsed: load('g1090ui-collapsed', {}),
+		collapsed: {},
 		step: 60,
 		offline: false,
 		tab: 'overview',
@@ -267,18 +267,13 @@
 		}
 		return { avg: n ? s / n : null, max: mx, min: mn, last: last, sum: s, n: n };
 	}
-	function p95(a) {
-		if (!a) return null;
-		var v = a.filter(function (x) { return x != null; }).sort(function (x, y) { return x - y; });
-		return v.length ? v[Math.floor(0.95 * (v.length - 1))] : null;
-	}
 	function any(a) { return !!a && a.some(function (v) { return v != null; }); }
 
-	// stat line under a chart: avg · p95 · peak · low, plus extras
+	// stat line under a chart: average, highest, lowest
 	function sline(a, f, unit, extra) {
 		var s = stats(a);
 		return {
-			items: [['avg', f(s.avg)], ['p95', f(p95(a))], ['peak', f(s.max)], ['low', f(s.min)]].concat(extra || []),
+			items: [['Average', f(s.avg)], ['Highest', f(s.max)], ['Lowest', f(s.min)]].concat(extra || []),
 			unit: unit || '',
 			now: f(s.last),
 		};
@@ -358,318 +353,118 @@
 	var f0 = function (x) { return fmtNum(x, 0); };
 	var f1 = function (x) { return fmtNum(x, 1); };
 
-	function aircraftChart(isUat) {
-		return function (v) {
-			var total = v.col('ac_total'), pos = v.col('ac_pos'), tisb = v.col('ac_tisb'),
-				mlat = isUat ? null : v.col('ac_mlat'), rgps = v.col('ac_gps');
-			var gps = zip([rgps, pos, tisb, mlat], function (g, p, t, m) {
-				if (g != null) return g;
-				if (p == null) return null;
-				return p - (t || 0) - (m || 0);
-			});
-			var lines = [
-				{ label: 'All aircraft', color: C(1), data: total, grad: true, desc: 'Every aircraft heard recently, with or without a position.' },
-				{ label: 'ADS-B position', color: C(3), data: gps, desc: 'Aircraft broadcasting their own GPS position.' },
-			];
-			if (any(mlat)) lines.push({ label: 'MLAT position', color: C(7), data: mlat, desc: 'Position worked out by multilateration from several receivers.' });
-			if (any(tisb)) lines.push({ label: 'TIS-B position', color: C(4), data: tisb, desc: 'Position relayed by ground stations (mostly USA).', adv: true });
-			lines.push({ label: 'No position', color: C(8), data: sub(total, pos), desc: 'Heard, but no position known, e.g. older Mode S transponders.' });
-			var peak = stats(v.col('ac_total_max')).max;
-			var st = sline(total, f0, 'aircraft');
-			if (peak != null) st.items[2] = ['peak', f0(peak)];
-			return { lines: lines, y: { min: 0 }, fmt: f0, tip: f0, stat: st };
+	// One chart per fact, named for exactly what it shows.
+
+	function aircraftChart(v) {
+		var total = v.col('ac_total'), pos = v.col('ac_pos');
+		var st = sline(total, f0, 'aircraft'), peak = stats(v.col('ac_total_max')).max;
+		if (peak != null) st.items[1] = ['Highest', f0(peak)];
+		return {
+			lines: [
+				{ label: 'Total aircraft', color: C(1), data: total, grad: true, desc: 'All aircraft your station can hear at that moment.' },
+				{ label: 'Shown on map', color: C(3), data: pos, desc: 'Aircraft with a known position.' },
+			],
+			y: { min: 0 }, fmt: f0, tip: f0, stat: st,
+		};
+	}
+
+	function messagesChart(v) {
+		var msgs = v.has('msg') ? v.col('msg') : addnan(v.col('msg_local'), v.col('msg_remote'));
+		return {
+			lines: [{ label: 'Messages', color: C(1), data: msgs, grad: true, desc: 'Messages received from aircraft each second.' }],
+			y: { min: 0 }, fmt: f0, tip: function (x) { return fmtNum(x, 0) + ' per second'; }, stat: sline(msgs, f0, 'per second'),
 		};
 	}
 
 	function rangeChart(v) {
-		var u = rangeUnit(), k = function (x) { return x * u.k; };
-		var max = map(v.col('range_max'), k);
+		var u = rangeUnit(), far = map(v.col('range_max'), function (x) { return x * u.k; });
 		return {
-			lines: [
-				{ label: 'Furthest', color: C(1), data: max, desc: 'The most distant aircraft position received.' },
-				{ label: 'Median', color: N(), data: map(v.col('range_median'), k), desc: 'Half of all positions were closer than this.' },
-				{ label: 'Closest', color: C(2), data: map(v.col('range_min'), k), desc: 'The nearest aircraft position received.', adv: true },
-			],
-			bands: [{ label: 'Middle 50%', color: C(3), hi: map(v.col('range_q3'), k), lo: map(v.col('range_q1'), k), a: 0.22, desc: 'Half of all positions fall inside this band (1st to 3rd quartile).' }],
-			y: { min: 0 }, fmt: f0,
-			tip: function (x) { return fmtNum(x, 1) + ' ' + u.u; },
-			stat: sline(max, f0, u.u),
+			lines: [{ label: 'Furthest aircraft', color: C(1), data: far, grad: true, desc: 'Distance to the furthest aircraft received.' }],
+			y: { min: 0 }, fmt: f0, tip: function (x) { return fmtNum(x, 0) + ' ' + u.u; }, stat: sline(far, f0, u.u),
 		};
 	}
 
-	function signalChart(isUat) {
-		return function (v) {
-			var median = v.col('sig_median'), signal = isUat ? null : v.col('sig_signal');
-			var mes = zip([median, signal], function (m, s) { return m != null ? m : s; });
-			var lines = [
-				{ label: 'Loudest', color: C(1), data: v.col('sig_peak'), desc: 'Strongest message. Near 0 dBFS the receiver is close to overloading.' },
-				{ label: 'Typical', color: N(), data: mes, desc: 'Median message level.' },
-				{ label: 'Weakest', color: C(2), data: v.col('sig_min'), desc: 'Quietest message still decoded.' },
-			];
-			if (!isUat && v.has('sig_noise')) lines.push({ label: 'Noise floor', color: C(6), data: v.col('sig_noise'), desc: 'Background noise measured by the decoder. Lower is better.' });
-			var fd = function (x) { return x == null || !isFinite(x) ? '-' : x.toFixed(1); };
-			return {
-				lines: lines,
-				bands: [{ label: 'Middle 50%', color: C(3), hi: v.col('sig_q3'), lo: v.col('sig_q1'), a: 0.22, desc: 'Half of all messages fall in this level band.' }],
-				y: { softMax: 0, softMin: -40 }, fmt: f0,
-				tip: function (x) { return x.toFixed(1) + ' dBFS'; },
-				stat: sline(mes, fd, 'dBFS', [['loudest', fd(stats(v.col('sig_peak')).max)]]),
-			};
+	function signalChart(v) {
+		var avg = zip([v.col('sig_median'), v.col('sig_signal')], function (m, s) { return m != null ? m : s; });
+		var fd = function (x) { return x == null || !isFinite(x) ? '-' : x.toFixed(1); };
+		return {
+			lines: [
+				{ label: 'Strongest', color: C(2), data: v.col('sig_peak'), desc: 'The strongest message.' },
+				{ label: 'Typical', color: C(1), data: avg, width: 2, desc: 'A typical message.' },
+				{ label: 'Weakest', color: C(3), data: v.col('sig_min'), desc: 'The weakest message still received.' },
+			],
+			y: { softMax: 0, softMin: -40 }, fmt: f0, tip: function (x) { return x.toFixed(1) + ' dBFS'; }, stat: sline(avg, fd, 'dBFS'),
 		};
 	}
 
 	function gainChart(v) {
-		var g = v.col('gain'), s = stats(g);
+		var g = v.col('gain');
 		return {
-			lines: [{ label: 'Gain', color: C(8), data: g, width: 2, desc: 'Receiver gain.', nosmooth: true }],
-			y: {}, fmt: f1, tip: function (x) { return x.toFixed(1) + ' dB'; },
-			stat: { items: [['low', f1(s.min)], ['high', f1(s.max)]], unit: 'dB', now: f1(s.last) },
+			lines: [{ label: 'Gain', color: C(1), data: g, width: 2, desc: 'How much the receiver amplifies the signal.', nosmooth: true }],
+			y: { min: 0 }, fmt: f0, tip: function (x) { return x.toFixed(1) + ' dB'; }, stat: sline(g, f1, 'dB'),
 		};
 	}
 
-	function messagesChart(v, ctx) {
-		var msgs = addnan(v.col('msg_local'), v.col('msg_remote'));
-		var lines = [];
-		lines.push({ label: 'Messages', color: C(1), data: msgs, grad: true, desc: 'Messages decoded per second (local receiver plus network input).' });
-		lines.push({ label: 'With position', color: C(3), data: v.col('msg_pos'), desc: 'Messages per second that carried a position.' });
-		var strong = v.col('msg_strong');
-		if (any(strong) && !ctx.hasAirspy) lines.push({ label: 'Very strong', color: C(8), data: strong, fill: 0.3, desc: 'Messages louder than -3 dBFS. Above about 5% of all messages suggests the gain is too high.' });
-		var s = stats(msgs), ss = stats(strong), extra = [];
-		if (ss.n && s.sum) extra.push(['very strong', (100 * ss.sum / s.sum).toFixed(1) + '%']);
-		return { lines: lines, y: { min: 0 }, fmt: f0, tip: function (x) { return fmtNum(x, 0) + ' /s'; }, stat: sline(msgs, f0, 'msg/s', extra) };
-	}
-
-	function maximaChart(v) {
-		var m = addnan(v.col('msg_local_max'), v.col('msg_remote_max')), p = v.col('msg_pos_max');
+	function snrChart(v) {
+		var a = v.col('snr_median');
 		return {
-			lines: [
-				{ label: 'Peak messages', color: C(1), data: m, desc: 'Highest one-second message rate in each period.' },
-				{ label: 'Peak positions', color: C(3), data: p, desc: 'Highest one-second position rate in each period.' },
-			],
-			y: { min: 0 }, fmt: f0, tip: function (x) { return fmtNum(x, 0) + ' /s'; },
-			stat: sline(m, f0, 'msg/s', [['positions peak', f0(stats(p).max)]]),
+			lines: [{ label: 'Signal above noise', color: C(1), data: a, grad: true, desc: 'How far messages stand out from background noise.' }],
+			y: { min: 0 }, fmt: f0, tip: function (x) { return x.toFixed(1) + ' dB'; }, stat: sline(a, f1, 'dB'),
 		};
 	}
 
-	function perAircraftChart(v) {
-		var msgs = addnan(v.col('msg_local'), v.col('msg_remote'));
-		var rate = zip([msgs, v.col('ac_total')], function (m, a) { return m == null || !a ? null : m / a; });
+	function pctChart(label, desc, a, max) {
 		return {
-			lines: [{ label: 'Messages per aircraft', color: C(1), data: rate, grad: true, desc: 'Messages per second divided by aircraft tracked.' }],
-			y: { min: 0 }, fmt: f1, tip: function (x) { return x.toFixed(1) + ' /s'; },
-			stat: sline(rate, f1, 'msg/s per aircraft'),
+			lines: [{ label: label, color: C(1), data: a, grad: true, desc: desc }],
+			y: max ? { min: 0, max: max } : { min: 0 }, fmt: function (x) { return fmtNum(x, 0) + '%'; },
+			tip: function (x) { return x.toFixed(1) + '%'; }, stat: sline(a, f1, '%'),
 		};
 	}
 
-	function tracksChart(v) {
-		var all = map(v.col('tracks_all'), function (x) { return x * 3600; });
-		var single = map(v.col('tracks_single'), function (x) { return x * 3600; });
-		var multi = ema(sub(all, single), v.step, 480);
-		single = ema(single, v.step, 480);
-		var st = stack([multi, single]);
-		var tot = addnan(multi, single), ts = stats(tot), sing = stats(single);
-		return {
-			lines: [
-				{ label: 'One message only', color: C(2), data: st[1], raw: single, fill: 1, solid: true, desc: 'Tracks with a single message: usually noise or aircraft at the edge of range.' },
-				{ label: 'Real tracks', color: C(1), data: st[0], raw: multi, fill: 1, solid: true, desc: 'Tracks with more than one message.' },
-			],
-			y: { min: 0 }, fmt: f0, tip: function (x) { return fmtNum(x, 0) + ' /h'; },
-			stat: sline(tot, f0, 'per hour', [['one-message', ts.sum ? (100 * sing.sum / ts.sum).toFixed(0) + '%' : '-']]),
-		};
+	function decoderCpuChart(v) {
+		var a = map(addnan(v.col('cpu_demod'), v.col('cpu_reader'), v.col('cpu_background')), function (x) { return x / 10; });
+		return pctChart('Decoder CPU', 'Processor time used by readsb or dump1090.', a);
 	}
 
-	function receiverCpuChart(v) {
-		var pc = function (x) { return x / 10; };
-		var reader = map(v.col('cpu_reader'), pc), bg = map(v.col('cpu_background'), pc),
-			demod = map(v.col('cpu_demod'), pc), airspy = map(v.col('cpu_airspy'), pc);
-		var st = stack([reader, bg, demod]);
-		var lines = [
-			{ label: 'Demodulator', color: C(7), data: st[2], raw: demod, fill: 1, solid: true, desc: 'Turning the raw radio signal into messages.' },
-			{ label: 'Other', color: C(3), data: st[1], raw: bg, fill: 1, solid: true, desc: 'Network output, JSON files and other background work.' },
-			{ label: 'USB', color: C(1), data: st[0], raw: reader, fill: 1, solid: true, desc: 'Reading samples from the SDR.' },
-		];
-		if (any(airspy)) lines.push({ label: 'Airspy', color: C(2), data: airspy, desc: 'CPU used by airspy_adsb.' });
-		return {
-			lines: lines, y: { min: 0, softMax: 5 },
-			fmt: function (x) { return fmtNum(x, 0) + '%'; }, tip: function (x) { return x.toFixed(1) + '%'; },
-			stat: sline(st[2], f1, '% of a core'),
-		};
-	}
-
-	function dfChart(v) {
-		var types = [[17, 'ADS-B'], [11, 'All-call replies, halved'], [4, 'Altitude replies'], [5, 'Squawk replies'], [20, 'Comm-B altitude'], [21, 'Comm-B squawk'], [0, 'Short air-air'], [16, 'Long air-air'], [18, 'TIS-B and non-transponder'], [19, 'Military']];
-		var lines = [];
-		types.forEach(function (t, i) {
-			var a = v.col('df_' + t[0]);
-			if (!any(a)) return;
-			lines.push({
-				label: 'DF' + t[0], color: C((i % 8) + 1), dash: i >= 8 ? [4, 3] : null,
-				data: map(a, function (x) { return x / (t[0] === 11 ? 120 : 60); }),
-				desc: t[1], adv: i >= 6,
-			});
-		});
-		var df17 = lines.length ? lines[0].data : null;
-		return { lines: lines, y: { min: 0 }, fmt: f0, tip: function (x) { return fmtNum(x, 1) + ' /s'; }, stat: { items: [['DF17 avg', f1(stats(df17).avg)]], unit: '/s', now: f1(stats(df17).last) } };
-	}
-
-	function uatMessagesChart(v) {
-		var m = v.col('msg');
-		return {
-			lines: [{ label: 'Messages', color: C(1), data: m, grad: true, desc: 'UAT messages decoded per second.' }],
-			y: { min: 0 }, fmt: f1, tip: function (x) { return x.toFixed(1) + ' /s'; },
-			stat: sline(m, f1, 'msg/s'),
-		};
-	}
-
-	function airspySignal(m) {
-		return function (v) {
-			var med = v.col(m + '_median');
-			return {
-				lines: [
-					{ label: 'Highest', color: C(1), data: v.col(m + '_max'), desc: 'Highest value in each period.' },
-					{ label: 'Typical', color: N(), data: med, desc: 'Median value.' },
-					{ label: 'Lowest', color: C(2), data: v.col(m + '_min'), desc: 'Lowest value in each period.' },
-				],
-				bands: [
-					{ label: 'Middle 90%', color: C(1), hi: v.col(m + '_p95'), lo: v.col(m + '_p5'), a: 0.12, desc: '5th to 95th percentile.' },
-					{ label: 'Middle 50%', color: C(3), hi: v.col(m + '_q3'), lo: v.col(m + '_q1'), a: 0.25, desc: '1st to 3rd quartile.' },
-				],
-				y: { min: 0, softMax: m === 'snr' ? 45 : 75 }, fmt: f0,
-				tip: function (x) { return x.toFixed(1) + ' dB'; },
-				stat: sline(med, f1, 'dB'),
-			};
-		};
-	}
-
-	function airspyMiscChart(v) {
-		var lost = map(v.col('lost_buffers'), function (x) { return x * 60; });
-		var ac = stats(v.col('aircraft_count'));
-		return {
-			lines: [
-				{ label: 'Gain', color: C(8), data: v.col('gain'), width: 2, desc: 'Airspy gain setting.', nosmooth: true },
-				{ label: 'Sample rate', color: C(1), data: v.col('samplerate'), width: 2, desc: 'Sample rate in MS/s.', nosmooth: true },
-				{ label: 'Preamble filter', color: C(6), data: v.col('preamble_filter'), width: 2, desc: 'Preamble filter setting.' },
-				{ label: 'Lost buffers / min', color: C(2), data: lost, width: 2, desc: 'Sample buffers dropped because of CPU or USB overload. Should be 0.' },
-			],
-			y: { min: 0 }, fmt: f0, tip: f1,
-			stat: { items: [['lost buffers', f0(stats(v.col('lost_buffers')).sum * v.step)], ['aircraft avg', f0(ac.avg)], ['aircraft peak', f0(ac.max)]], unit: '', now: null },
-		};
-	}
-
-	function systemCpuChart(v) {
+	function cpuChart(v) {
 		var names = ['idle', 'interrupt', 'nice', 'softirq', 'steal', 'system', 'user', 'wait'];
-		var raw = {};
-		names.forEach(function (n) { raw[n] = v.col('cpu_' + n); });
-		var total = addnan.apply(null, names.map(function (n) { return raw[n]; }));
-		var pct = {};
-		names.forEach(function (n) {
-			pct[n] = zip([raw[n], total], function (a, t) { return a == null || !t ? null : 100 * a / t; });
-		});
-		var order = [
-			['user', 'Programs', 1, 'Normal programs: decoder, feeders and so on.'],
-			['nice', 'Low priority', 3, 'Low-priority programs, such as graph drawing.'],
-			['system', 'System', 2, 'The operating system kernel.'],
-			['wait', 'Disk wait', 8, 'Waiting for the disk or SD card. Constantly high values can mean a slow or worn SD card.'],
-			['interrupt', 'Interrupts', 7, 'Hardware interrupt handling.'],
-			['softirq', 'Soft interrupts', 5, 'Deferred interrupt work, mostly networking and USB.'],
-			['steal', 'Steal', 4, 'Time taken by the host (virtual machines only).'],
-		].filter(function (o) { return any(pct[o[0]]) && stats(pct[o[0]]).max > 0.05; });
-		var st = stack(order.map(function (o) { return pct[o[0]]; }));
-		var lines = [];
-		for (var i = order.length - 1; i >= 0; i--) {
-			lines.push({ label: order[i][1], color: C(order[i][2]), data: st[i], raw: pct[order[i][0]], fill: 1, solid: true, desc: order[i][3] });
-		}
-		var usage = st.length ? st[st.length - 1] : null;
-		return {
-			lines: lines, y: { min: 0, max: 100 },
-			fmt: function (x) { return fmtNum(x, 0) + '%'; }, tip: function (x) { return x.toFixed(1) + '%'; },
-			stat: sline(usage, f1, '%'),
-		};
-	}
-
-	function tempChart(v) {
-		var u = tempUnit();
-		var avg = tempConv(v.col('temp_cpu')), mx = tempConv(v.col('temp_cpu_max')), mn = tempConv(v.col('temp_cpu_min'));
-		var lines = [{ label: 'CPU', color: C(2), data: avg, desc: 'Average CPU temperature.' }];
-		var other = tempConv(v.col('temp_other'));
-		if (any(other)) lines.push({ label: 'Other sensor', color: C(1), data: other, desc: 'Second temperature sensor.' });
-		var st = sline(avg, f1, u);
-		st.items[2] = ['hottest', f1(stats(mx).max)];
-		st.items[3] = ['coolest', f1(stats(mn).min)];
-		return {
-			lines: lines,
-			bands: [{ label: 'CPU low to high', color: C(2), hi: mx, lo: mn, a: 0.16, desc: 'Lowest and highest CPU temperature in each period.' }],
-			y: { min: cfg().fahrenheit ? 32 : 0 }, fmt: function (x) { return fmtNum(x, 0) + '°'; }, tip: function (x) { return x.toFixed(1) + ' ' + u; },
-			stat: st,
-		};
+		var total = addnan.apply(null, names.map(function (n) { return v.col('cpu_' + n); }));
+		var a = zip([v.col('cpu_idle'), total], function (i, t) { return i == null || !t ? null : 100 * (1 - i / t); });
+		return pctChart('CPU', 'How busy the processor is.', a, 100);
 	}
 
 	function memoryChart(v) {
-		var parts = [
-			['used', 'Used by programs', 1, 'Memory programs are actively using.'],
-			['buffers', 'Buffers', 3, 'Temporary storage for disk I/O; freed when needed.'],
-			['cached', 'Cache', 4, 'Files kept in memory to speed things up; freed when needed. A full cache is normal.'],
-			['free', 'Unused', 0, 'Completely unused memory.'],
-		];
-		var st = stack(parts.map(function (p) { return v.col('mem_' + p[0]); }));
-		var lines = [];
-		for (var i = parts.length - 1; i >= 0; i--) {
-			lines.push({
-				label: parts[i][1], color: parts[i][2] ? C(parts[i][2]) : N(), a: parts[i][2] ? null : 0.3,
-				data: st[i], raw: v.col('mem_' + parts[i][0]), fill: 1, solid: true, desc: parts[i][3],
-			});
-		}
-		var used = stats(v.col('mem_used')), tot = stats(st[3]);
-		return {
-			lines: lines, y: { min: 0 }, bytes: true,
-			fmt: function (x) { return fmtBytes(x, 0); }, tip: function (x) { return fmtBytes(x); },
-			stat: {
-				items: [['used avg', fmtBytes(used.avg)], ['used peak', fmtBytes(used.max)], ['total', fmtBytes(tot.last)]],
-				unit: '', now: tot.last ? (100 * used.last / tot.last).toFixed(0) : null, nowUnit: '% used',
-			},
-		};
+		var total = addnan(v.col('mem_used'), v.col('mem_buffers'), v.col('mem_cached'), v.col('mem_free'));
+		return pctChart('Memory', 'Memory used by programs.', zip([v.col('mem_used'), total], function (u, t) { return u == null || !t ? null : 100 * u / t; }), 100);
 	}
 
 	function diskUsageChart(v) {
-		var used = addnan(v.col('df_used'), v.col('df_reserved')), free = v.col('df_free');
-		var st = stack([used, free]);
-		var su = stats(used), sf = stats(free);
-		var pct = su.last != null && sf.last != null ? 100 * su.last / (su.last + sf.last) : null;
+		var used = addnan(v.col('df_used'), v.col('df_reserved'));
+		var a = zip([used, v.col('df_free')], function (u, f) { return u == null || f == null ? null : 100 * u / (u + f); });
+		var c = pctChart('Disk space', 'How full the disk is.', a, 100), last = stats(a).last;
+		c.stat.status = last >= 95 ? 'crit' : last >= 85 ? 'warn' : null;
+		return c;
+	}
+
+	function tempChart(v) {
+		var u = tempUnit(), a = tempConv(v.col('temp_cpu'));
 		return {
-			lines: [
-				{ label: 'Free', color: N(), a: 0.3, data: st[1], raw: free, fill: 1, solid: true, desc: 'Space still available.' },
-				{ label: 'Used', color: C(1), data: st[0], raw: used, fill: 1, solid: true, desc: 'Space in use, including space reserved for the system.' },
-			],
-			y: { min: 0 }, bytes: true,
-			fmt: function (x) { return fmtBytes(x, 0); }, tip: function (x) { return fmtBytes(x); },
-			stat: {
-				items: [['used', fmtBytes(su.last)], ['free', fmtBytes(sf.last)]], unit: '', now: pct == null ? null : pct.toFixed(0), nowUnit: '% full',
-				status: pct >= 95 ? 'crit' : pct >= 85 ? 'warn' : null,
-			},
+			lines: [{ label: 'Temperature', color: C(1), data: a, grad: true, desc: 'Processor temperature.' }],
+			y: { min: cfg().fahrenheit ? 32 : 0 }, fmt: function (x) { return fmtNum(x, 0) + '°'; },
+			tip: function (x) { return x.toFixed(1) + ' ' + u; }, stat: sline(a, f1, u),
 		};
 	}
 
-	function mirror(labels, descs, a, b, fmt, tip, bytes) {
-		var neg = map(b, function (x) { return -x; });
-		var sa = stats(a), sb = stats(b);
+	function inOutChart(inLabel, outLabel, a, b) {
+		var r = function (x) { return fmtBytes(x) + '/s'; };
 		return {
 			lines: [
-				{ label: labels[0], color: C(1), data: a, fill: 0.25, desc: descs[0] },
-				{ label: labels[1], color: C(2), data: neg, raw: b, fill: 0.25, desc: descs[1] },
+				{ label: inLabel, color: C(1), data: a, grad: true, desc: inLabel + ' per second.' },
+				{ label: outLabel, color: C(2), data: b, desc: outLabel + ' per second.' },
 			],
-			y: { softMin: -1, softMax: 1, mirror: true }, bytes: !!bytes,
-			fmt: function (x) { return fmt(Math.abs(x)); }, tip: tip,
-			stat: { items: [[labels[0].toLowerCase() + ' avg', tip(sa.avg)], [labels[0].toLowerCase() + ' peak', tip(sa.max)], [labels[1].toLowerCase() + ' avg', tip(sb.avg)], [labels[1].toLowerCase() + ' peak', tip(sb.max)]], unit: '', now: null },
+			y: { min: 0 }, bytes: true, fmt: function (x) { return fmtBytes(x, 0); }, tip: r,
+			stat: { items: [['Average ' + inLabel.toLowerCase(), r(stats(a).avg)], ['Average ' + outLabel.toLowerCase(), r(stats(b).avg)]], unit: '', now: null },
 		};
-	}
-	function diskIopsChart(v) {
-		return mirror(['Reads', 'Writes'], ['Read operations per second, above the line.', 'Write operations per second, below the line.'],
-			v.col('disk_ops_read'), v.col('disk_ops_write'), f0, function (x) { return fmtNum(x, 1) + ' /s'; });
-	}
-	function diskBwChart(v) {
-		return mirror(['Reads', 'Writes'], ['Data read per second, above the line.', 'Data written per second, below the line.'],
-			v.col('disk_bytes_read'), v.col('disk_bytes_write'),
-			function (x) { return fmtBytes(x, 0); }, function (x) { return fmtBytes(x) + '/s'; }, true);
 	}
 	function netIfaces() {
 		return ((state.manifest.groups.system) || []).filter(function (id) { return /^net_.*_rx$/.test(id); })
@@ -677,186 +472,51 @@
 	}
 	function networkChart(v) {
 		var ifs = netIfaces();
-		var rx = addnan.apply(null, ifs.map(function (i) { return v.col('net_' + i + '_rx'); }));
-		var tx = addnan.apply(null, ifs.map(function (i) { return v.col('net_' + i + '_tx'); }));
-		return mirror(['Download', 'Upload'], ['Data received per second, above the line.', 'Data sent per second, below the line. Mostly feeding aggregator sites.'],
-			rx, tx, function (x) { return fmtBytes(x, 0); }, function (x) { return fmtBytes(x) + '/s'; }, true);
+		return inOutChart('Download', 'Upload',
+			addnan.apply(null, ifs.map(function (i) { return v.col('net_' + i + '_rx'); })),
+			addnan.apply(null, ifs.map(function (i) { return v.col('net_' + i + '_tx'); })));
 	}
+	function diskChart(v) { return inOutChart('Read', 'Write', v.col('disk_bytes_read'), v.col('disk_bytes_write')); }
 
-	// kpi: true = the current value is already on a stat tile, so the card does not repeat it
-	// info panels: what (what it shows), read (how to read it), normal, worry (when to look closer)
+	// info panels: what it shows, normal, worry (when to look closer)
 	var SECTIONS = [
 		{
-			id: 'rate', group: 'adsb', title: 'Message rate', icon: 'activity', tab: 'overview', charts: [
-				{
-					id: 'messages', title: 'Messages received', icon: 'activity', wide: true, height: 250, kpi: true, build: messagesChart, need: ['msg_local'],
-					src: ['msg_local', 'msg_remote', 'msg_pos', 'msg_strong'], calc: 'Messages = local accepted + remote accepted.',
-					what: 'Every aircraft transponder sends short radio messages (its identity, altitude, position and more) many times a second. This chart counts how many of those messages your receiver decodes each second.',
-					read: 'Higher means your station hears more. The blue line is all messages; the green line is the share that carried a position, which is what puts aircraft on a map.',
-					normal: 'A daily rhythm: busy during the day, quiet at night, following air traffic. Hundreds to a few thousand messages per second is typical for a good station near busy airspace.',
-					worry: 'A sudden drop that does not match the usual daily pattern often means a problem with the antenna, cable, SDR dongle or decoder. Red "very strong" messages above about 5% of the total suggest the gain is set too high.',
-				},
-			],
-		},
-		{
-			id: 'traffic', group: 'adsb', title: 'Traffic', icon: 'plane', tab: 'graphs', charts: [
-				{
-					id: 'aircraft', title: 'Aircraft tracked', icon: 'plane', kpi: true, build: aircraftChart(false), need: ['ac_total'],
-					src: ['ac_total', 'ac_total_max', 'ac_pos', 'ac_gps', 'ac_mlat', 'ac_tisb'], calc: 'No position = all aircraft - aircraft with a position.',
-					what: 'How many different aircraft your receiver is hearing at the same moment, split by how their position is known.',
-					read: '"All aircraft" is everything heard recently. The lines below it show how many of those could be placed on a map, and how.',
-					normal: 'Most aircraft show an ADS-B position (they broadcast their own GPS position). Some older aircraft have no position unless MLAT (several receivers working together) can calculate one.',
-					worry: 'If "No position" is large compared with ADS-B, check that your decoder has your receiver location set, and consider feeding an MLAT network.',
-				},
-				{
-					id: 'tracks', title: 'Tracks started', unitText: 'per hour', icon: 'route', build: tracksChart, need: ['tracks_all'],
-					src: ['tracks_all', 'tracks_single'], calc: 'Real tracks = all tracks - one-message tracks, both x 3600, smoothed over 8 minutes.',
-					what: 'The decoder starts a "track" whenever it hears a transponder address it was not already following. This counts how many tracks start per hour.',
-					read: 'Blue are tracks that received more than one message: real aircraft. Orange are tracks that only ever got a single message: usually radio noise that happened to look like a message, or an aircraft at the very edge of range.',
-					normal: 'Mostly blue, with a thin orange layer on top.',
-					worry: 'A thick or growing orange layer points to noise or interference, often from a nearby electrical device, a poor cable, or gain set too high.',
-				},
-				{
-					id: 'per_ac', title: 'Messages per aircraft', unitText: 'per second', icon: 'gauge', build: perAircraftChart, need: ['msg_local', 'ac_total'], all: true,
-					src: ['msg_local', 'msg_remote', 'ac_total'], calc: 'Messages per second / aircraft tracked.',
-					what: 'The average number of messages per second you receive from each aircraft. Unlike the total message rate, it does not depend on how busy the sky is.',
-					read: 'Higher is better: you are hearing each aircraft more clearly and more often.',
-					normal: 'Fairly flat through the day. Spikes at quiet times, when only a few nearby aircraft are around, are normal.',
-					worry: 'A drop that lasts while traffic stays the same suggests your reception got worse (antenna, cable, new obstruction or interference).',
-				},
-			],
-		},
-		{
-			id: 'reception', group: 'adsb', title: 'Reception', icon: 'crosshair', tab: 'graphs', charts: [
-				{
-					id: 'range', title: 'Distance to aircraft', icon: 'crosshair', kpi: true, build: rangeChart, need: ['range_max'],
-					src: ['range_max', 'range_max_avg', 'range_median', 'range_min', 'range_q1', 'range_q3'],
-					what: 'How far away the aircraft you receive are, measured from the receiver location set in your decoder.',
-					read: '"Furthest" is your best range at each moment. The shaded band is where the middle half of all positions fall; the grey line is the median.',
-					normal: '150 to 250 nautical miles is good for a roof-mounted antenna. Range usually drops at night simply because fewer high-flying aircraft are around.',
-					worry: 'A lasting drop in the furthest range, while traffic is normal, points to the antenna, cable or a new obstruction.',
-				},
-				{
-					id: 'signal', title: 'Signal strength', unitText: 'dBFS', icon: 'signal', kpi: true, build: signalChart(false), need: ['sig_median', 'sig_signal'],
-					src: ['sig_signal', 'sig_median', 'sig_peak', 'sig_min', 'sig_q1', 'sig_q3', 'sig_noise'], calc: 'Typical = median level, or the mean on decoders without a median.',
-					what: 'How loud received messages are. dBFS counts down from 0, which is the loudest your SDR can measure, so -10 is louder than -30.',
-					read: '"Loudest" is the strongest message, "Weakest" the quietest one still decoded, and the band shows where most messages fall.',
-					normal: 'A typical level around -20 to -30 dBFS, with the loudest messages a few dB below 0.',
-					worry: 'If the loudest messages sit at 0 dBFS the receiver is overloading: lower the gain. A rising noise floor can mean new interference nearby.',
-				},
-				{
-					id: 'maxima', title: 'Busiest second', unitText: 'per second', icon: 'trending', build: maximaChart, need: ['msg_local_max'],
-					src: ['msg_local_max', 'msg_remote_max', 'msg_pos_max'],
-					what: 'The single busiest second in each time slot, rather than the average.',
-					read: 'It shows the peak load your receiver and decoder had to cope with.',
-					normal: 'Roughly 1.5 to 2 times the average message rate.',
-					worry: 'Peaks that stop growing while the average keeps rising can mean the decoder or SDR is at its limit.',
-				},
-				{
-					id: 'gain', title: 'Receiver gain', unitText: 'dB', icon: 'radio', build: gainChart, need: ['gain'], src: ['gain'],
-					what: 'The amplification setting of your SDR, as reported by the decoder.',
-					read: 'A flat line means fixed gain. With automatic gain you will see it step up and down.',
-					normal: 'Whatever value gives the best message rate without many "very strong" messages.',
-					worry: 'Automatic gain that keeps jumping between extremes can hide reception problems.',
-				},
-			],
-		},
-		{
-			id: 'decoder', group: 'adsb', title: 'Decoder', icon: 'cpu', tab: 'graphs', charts: [
-				{
-					id: 'rcpu', title: 'Decoder CPU', unitText: '% of one core', icon: 'cpu', build: receiverCpuChart, need: ['cpu_demod'],
-					src: ['cpu_reader', 'cpu_background', 'cpu_demod', 'cpu_airspy'], calc: 'Milliseconds of CPU per second / 10 = % of one core.',
-					what: 'How much processor time the decoder software (readsb or dump1090) uses to turn radio signals into messages.',
-					read: 'Measured against one CPU core: 100% means one core is completely busy.',
-					normal: 'Well below 50% on most hardware.',
-					worry: 'Close to 100%, the decoder cannot keep up and messages are lost.',
-				},
-				{
-					id: 'df', title: 'Message types', unitText: 'per second', icon: 'layers', build: dfChart, need: ['df_17'],
-					src: ['df_17', 'df_11', 'df_4', 'df_5', 'df_20', 'df_21', 'df_0', 'df_16', 'df_18', 'df_19'], calc: 'Per-minute counts / 60 (DF11 / 120).',
-					what: 'Messages split by type ("downlink format"). DF17 is ADS-B, where aircraft broadcast their own data. Most other types are replies to ground radar.',
-					read: 'Each line is one message type.',
-					normal: 'DF17 and DF11 are usually the largest.',
-					worry: 'Nothing specific; this chart is mainly of interest to enthusiasts.',
-				},
-			],
-		},
-		{
-			id: 'uat', group: 'uat', title: 'UAT 978 MHz', icon: 'radio', tab: 'graphs', charts: [
-				{ id: 'uat_messages', title: 'UAT messages', unitText: 'per second', icon: 'activity', build: uatMessagesChart, need: ['msg'], src: ['msg'], what: 'UAT is a second data link used by small aircraft in the USA. This counts UAT messages decoded per second.' },
-				{ id: 'uat_aircraft', title: 'UAT aircraft', icon: 'plane', build: aircraftChart(true), need: ['ac_total'], src: ['ac_total', 'ac_pos', 'ac_gps', 'ac_tisb'], what: 'UAT aircraft heard at the same moment, and how many have a position.' },
-				{ id: 'uat_range', title: 'UAT distance', icon: 'crosshair', build: rangeChart, need: ['range_max'], src: ['range_max', 'range_max_avg', 'range_median', 'range_min', 'range_q1', 'range_q3'], what: 'How far away received UAT aircraft are.' },
-				{ id: 'uat_signal', title: 'UAT signal', unitText: 'dBFS', icon: 'signal', build: signalChart(true), need: ['sig_median'], src: ['sig_median', 'sig_peak', 'sig_min', 'sig_q1', 'sig_q3'], what: 'How loud received UAT messages are.' },
-				{ id: 'uat_gain', title: 'UAT gain', unitText: 'dB', icon: 'radio', build: gainChart, need: ['gain'], src: ['gain'], what: 'The UAT receiver gain.' },
-			],
-		},
-		{
-			id: 'airspy', group: 'airspy', title: 'Airspy', icon: 'waves', tab: 'graphs', charts: [
-				{ id: 'as_rssi', title: 'Airspy RSSI', unitText: 'dB', icon: 'signal', build: airspySignal('rssi'), need: ['rssi_median'], src: ['rssi_min', 'rssi_p5', 'rssi_q1', 'rssi_median', 'rssi_q3', 'rssi_p95', 'rssi_max'], what: 'Received signal strength of decoded messages, as measured by airspy_adsb.' },
-				{ id: 'as_snr', title: 'Airspy SNR', unitText: 'dB', icon: 'signal', build: airspySignal('snr'), need: ['snr_median'], src: ['snr_min', 'snr_p5', 'snr_q1', 'snr_median', 'snr_q3', 'snr_p95', 'snr_max'], what: 'Signal to noise ratio: how far messages stand out above the background noise. Higher is better.' },
-				{ id: 'as_noise', title: 'Airspy noise', unitText: 'dB', icon: 'waves', build: airspySignal('noise'), need: ['noise_median'], src: ['noise_min', 'noise_p5', 'noise_q1', 'noise_median', 'noise_q3', 'noise_p95', 'noise_max'], what: 'Background noise level. Lower is better.' },
-				{ id: 'as_misc', title: 'Airspy settings', icon: 'radio', build: airspyMiscChart, need: ['samplerate'], src: ['gain', 'samplerate', 'preamble_filter', 'lost_buffers', 'aircraft_count'], what: 'Airspy settings, plus lost buffers: radio data dropped because the computer could not keep up. Lost buffers should stay at 0.' },
+			id: 'graphs', group: 'adsb', title: 'Graphs', icon: 'activity', tab: 'graphs', charts: [
+				{ id: 'aircraft', title: 'Aircraft seen at once', icon: 'plane', build: aircraftChart, need: ['ac_total'], src: ['ac_total', 'ac_total_max', 'ac_pos'],
+					what: 'How many aircraft your station could hear at each moment.', normal: 'More during the day, fewer at night.',
+					worry: 'A sudden drop in the middle of the day can mean an antenna, cable or receiver problem.' },
+				{ id: 'messages', title: 'Messages per second', icon: 'activity', build: messagesChart, need: ['msg_local', 'msg_remote'], src: ['msg_local', 'msg_remote'],
+					what: 'Aircraft constantly send short radio messages. This is how many you receive every second.', normal: 'It rises and falls with the number of aircraft.',
+					worry: 'Zero means nothing is being received.' },
+				{ id: 'range', title: 'Furthest aircraft', icon: 'crosshair', build: rangeChart, need: ['range_max'], src: ['range_max'],
+					what: 'The distance to the furthest aircraft you received.', normal: 'It depends on your antenna, its height and what blocks its view.',
+					worry: 'If it stays much lower than usual, check the antenna and cable.' },
+				{ id: 'signal', title: 'Signal strength', icon: 'signal', build: signalChart, need: ['sig_median', 'sig_signal'], src: ['sig_signal', 'sig_median', 'sig_peak', 'sig_min'],
+					what: 'How strong the received messages are. The scale ends at 0, so -10 is stronger than -30.', normal: 'Nearby aircraft are strong, distant ones are weak.',
+					worry: 'If the strongest line sits at 0 all the time, try a lower gain.' },
+				{ id: 'gain', title: 'Receiver gain', icon: 'radio', build: gainChart, need: ['gain'], src: ['gain'],
+					what: 'How much your receiver amplifies the signal.', normal: 'Flat, or small steps if gain is automatic.' },
+				{ id: 'uat_aircraft', g: 'uat', title: 'UAT aircraft seen at once', icon: 'plane', build: aircraftChart, need: ['ac_total'], src: ['ac_total', 'ac_pos'],
+					what: 'Aircraft heard on 978 MHz, a second frequency used in the USA.' },
+				{ id: 'uat_messages', g: 'uat', title: 'UAT messages per second', icon: 'activity', build: messagesChart, need: ['msg'], src: ['msg'],
+					what: 'Messages received per second on 978 MHz.' },
+				{ id: 'uat_range', g: 'uat', title: 'UAT furthest aircraft', icon: 'crosshair', build: rangeChart, need: ['range_max'], src: ['range_max'],
+					what: 'Distance to the furthest aircraft received on 978 MHz.' },
+				{ id: 'as_snr', g: 'airspy', title: 'Airspy signal quality', icon: 'signal', build: snrChart, need: ['snr_median'], src: ['snr_median'],
+					what: 'How far messages stand out from background noise. Higher is better.' },
 			],
 		},
 		{
 			id: 'system', group: 'system', title: 'System', icon: 'server', tab: 'system', charts: [
-				{
-					id: 'cpu', title: 'CPU', unitText: '% of all cores', icon: 'cpu', wide: true, build: systemCpuChart, need: ['cpu_idle'],
-					src: ['cpu_user', 'cpu_nice', 'cpu_system', 'cpu_wait', 'cpu_interrupt', 'cpu_softirq', 'cpu_steal', 'cpu_idle'], calc: 'Each state / sum of all states including idle x 100.',
-					what: 'How busy the computer\'s processor is, averaged over all cores, split by what it is busy with.',
-					read: 'The total height is how busy the CPU is. "Programs" is normal software like the decoder and feeders.',
-					normal: 'Usually well under 50%.',
-					worry: 'A constant high "Disk wait" means the computer keeps waiting for its disk, which slows everything down.',
-				},
-				{
-					id: 'temp', title: 'Temperature', icon: 'thermometer', kpi: true, build: tempChart, need: ['temp_cpu'],
-					src: ['temp_cpu', 'temp_cpu_max', 'temp_cpu_min', 'temp_other'], calc: 'Raw value / TEMP_MULTIPLIER.',
-					what: 'The processor temperature.',
-					read: 'The line is the average, the shaded band the lowest to highest in each period.',
-					normal: 'Anything below about 70 °C.',
-					worry: 'Above 80 °C many small computers slow themselves down to cool off. Improve cooling or airflow.',
-				},
-				{
-					id: 'memory', title: 'Memory', icon: 'memory', build: memoryChart, need: ['mem_used'],
-					src: ['mem_used', 'mem_buffers', 'mem_cached', 'mem_free'],
-					what: 'How the computer\'s working memory (RAM) is used.',
-					read: '"Used by programs" is what really counts. Cache and buffers are borrowed to make things faster and are given back as soon as a program needs them.',
-					normal: 'Cache filling most of the memory is normal and healthy.',
-					worry: 'Only if "Used by programs" approaches the total.',
-				},
-				{
-					id: 'network', title: 'Network', icon: 'network', build: networkChart, needRe: /^net_/,
+				{ id: 'cpu', title: 'CPU usage', icon: 'cpu', build: cpuChart, need: ['cpu_idle'], src: ['cpu_idle', 'cpu_user', 'cpu_system', 'cpu_wait'], what: 'How busy the whole computer is.', worry: 'Close to 100% for a long time.' },
+				{ id: 'rcpu', g: 'adsb', title: 'Decoder CPU usage', icon: 'cpu', build: decoderCpuChart, need: ['cpu_demod', 'cpu_background'], src: ['cpu_demod', 'cpu_reader', 'cpu_background'], what: 'How much of one processor core the aircraft decoder uses.', worry: 'Close to 100%: messages can be lost.' },
+				{ id: 'temp', title: 'Temperature', icon: 'thermometer', build: tempChart, need: ['temp_cpu'], src: ['temp_cpu'], what: 'How hot the processor is.', worry: 'Above about 80 °C.' },
+				{ id: 'memory', title: 'Memory usage', icon: 'memory', build: memoryChart, need: ['mem_used'], src: ['mem_used', 'mem_buffers', 'mem_cached', 'mem_free'], what: 'How much memory programs are using.', worry: 'Above about 90%.' },
+				{ id: 'disk_usage', title: 'Disk space used', icon: 'drive', build: diskUsageChart, need: ['df_used'], src: ['df_used', 'df_reserved', 'df_free'], what: 'How full the disk is.', worry: 'Above about 85%.' },
+				{ id: 'disk_bw', title: 'Disk read and write', icon: 'updown', build: diskChart, need: ['disk_bytes_read'], src: ['disk_bytes_read', 'disk_bytes_write'], what: 'How much data is read from and written to the disk.' },
+				{ id: 'network', title: 'Network download and upload', icon: 'network', build: networkChart, needRe: /^net_/,
 					srcFn: function () { var o = []; netIfaces().forEach(function (i) { o.push('net_' + i + '_rx', 'net_' + i + '_tx'); }); return o; },
-					calc: 'Sum of all interfaces except loopback.',
-					what: 'Data received (above the zero line) and sent (below it) over the network.',
-					read: 'Upload is mostly the data your station sends to flight-tracking sites you feed.',
-					normal: 'Steady, following the air traffic pattern.',
-					worry: 'Upload dropping to zero while messages are still received can mean feeders stopped working.',
-				},
-				{
-					id: 'disk_usage', title: 'Disk space', icon: 'drive', build: diskUsageChart, need: ['df_used'],
-					src: ['df_used', 'df_reserved', 'df_free'], calc: 'Used = used + reserved.',
-					what: 'How full the main disk is.',
-					read: 'Blue is used, grey is free.',
-					normal: 'Slow, steady growth.',
-					worry: 'Above about 90% full; once it is full, logging, graphs and updates stop working.',
-				},
-				{
-					id: 'disk_iops', title: 'Disk operations', unitText: 'per second', icon: 'updown', build: diskIopsChart, need: ['disk_ops_read'],
-					src: ['disk_ops_read', 'disk_ops_write'],
-					what: 'How many read (above the line) and write (below the line) operations the disk handles each second.',
-					read: 'Each operation is one request to the disk.',
-					normal: 'Low and steady.',
-					worry: 'Constant heavy writing wears out SD cards and cheap flash storage.',
-				},
-				{
-					id: 'disk_bw', title: 'Disk throughput', icon: 'updown', build: diskBwChart, need: ['disk_bytes_read'],
-					src: ['disk_bytes_read', 'disk_bytes_write'],
-					what: 'How much data is read from (above the line) and written to (below the line) the disk each second.',
-					read: 'Bigger spikes mean more data moved.',
-					normal: 'Small, steady writes.',
-					worry: 'Large constant writes on SD cards or flash storage.',
-				},
+					what: 'How much data the computer receives and sends.' },
 			],
 		},
 	];
@@ -894,25 +554,9 @@
 	// ------------------------------------------------------------ stat tiles
 
 	var TILES = [
-		{
-			id: 'aircraft', label: 'Aircraft', icon: 'plane', group: 'adsb', chart: 'aircraft',
-			get: function (v) { return { a: v.col('ac_total'), peak: stats(v.col('ac_total_max')).max, f: f0, delta: 'pct' }; },
-		},
-		{
-			id: 'messages', label: 'Messages', unit: '/s', icon: 'activity', group: 'adsb', chart: 'messages',
-			get: function (v) { return { a: addnan(v.col('msg_local'), v.col('msg_remote')), f: f0, delta: 'pct' }; },
-		},
-		{
-			id: 'positions', label: 'Positions', unit: '/s', icon: 'pin', group: 'adsb', chart: 'messages',
-			get: function (v) { return { a: v.col('msg_pos'), f: f0, delta: 'pct' }; },
-		},
-		{
-			id: 'range', label: 'Furthest aircraft', icon: 'crosshair', group: 'adsb', chart: 'range',
-			get: function (v) {
-				var u = rangeUnit();
-				return { a: map(v.col('range_max'), function (x) { return x * u.k; }), unit: u.u, f: f0, delta: 'abs', peakLabel: 'record' };
-			},
-		},
+		{ label: 'Aircraft', icon: 'plane', chart: 'aircraft', get: function (v) { return { a: v.col('ac_total'), high: stats(v.col('ac_total_max')).max, unit: '' }; } },
+		{ label: 'Messages per second', icon: 'activity', chart: 'messages', get: function (v) { return { a: addnan(v.col('msg_local'), v.col('msg_remote')), unit: '' }; } },
+		{ label: 'Furthest aircraft', icon: 'crosshair', chart: 'range', get: function (v) { var u = rangeUnit(); return { a: map(v.col('range_max'), function (x) { return x * u.k; }), unit: u.u }; } },
 	];
 
 	function sparkPath(a, w, h) {
@@ -938,46 +582,33 @@
 	}
 
 	function renderTiles(views) {
-		var html = '';
-		TILES.forEach(function (k) {
-			var v = views[k.group];
-			if (!v || !state.charts[k.chart]) return;
+		var html = '', v = views && views.adsb, live = !!state.preset;
+		var tile = function (ico, label, val, unit, sub, attr, spark) {
+			return '<button class="tile" ' + attr + '><div class="tile-top"><span class="well">' + icon(ico) + '</span><span class="tile-label">' + esc(label) + '</span></div>' +
+				'<div class="tile-val"><b>' + esc(val) + '</b><small>' + esc(unit) + '</small></div><div class="tile-sub">' + esc(sub) + '</div><div class="spark">' + spark + '</div></button>';
+		};
+		if (v) TILES.forEach(function (k) {
+			if (!state.charts[k.chart]) return;
 			var r = k.get(v), s = stats(r.a);
 			if (!s.n) return;
-			var unit = r.unit || k.unit || '';
-			var delta = '';
-			if (s.last != null && s.avg != null && r.delta) {
-				var d;
-				if (r.delta === 'pct' && s.avg) {
-					d = 100 * (s.last - s.avg) / Math.abs(s.avg);
-					delta = Math.abs(d) < 2 ? 'at avg' : (d > 0 ? '+' : '-') + Math.abs(d).toFixed(0) + '% vs avg';
-				} else if (r.delta === 'abs') {
-					d = s.last - s.avg;
-					delta = Math.abs(d) < 0.05 * Math.max(1, Math.abs(s.avg)) ? 'at avg' : (d > 0 ? '+' : '-') + r.f(Math.abs(d)) + ' vs avg';
-				}
-			}
-			var cls = r.status ? ' ' + r.status : '';
-			var pill = r.status ? '<span class="pill ' + r.status + '">' + (r.status === 'crit' ? 'Critical' : 'Warning') + '</span>' : '';
-			var subtxt = 'avg ' + r.f(s.avg) + (r.noPeak ? '' : ' · ' + (r.peakLabel || 'peak') + ' ' + r.f(r.peak != null ? r.peak : s.max));
 			var sp = sparkPath(r.a, 200, 28);
-			html += '<button class="tile' + cls + '" data-chart="' + k.chart + '" title="Go to the chart">' +
-				'<div class="tile-top"><span class="well">' + icon(k.icon) + '</span><span class="tile-label">' + esc(k.label) + '</span>' + pill + '</div>' +
-				'<div class="tile-val"><b>' + esc(r.f(s.last)) + '</b><small>' + esc(unit) + '</small>' +
-				(delta ? '<span class="delta">' + esc(delta) + '</span>' : '') + '</div>' +
-				(r.meter != null ? '<div class="meter"><i style="width:' + (r.meter * 100).toFixed(0) + '%"></i></div>' : '') +
-				'<div class="tile-sub">' + esc(subtxt) + '</div>' +
-				'<div class="spark">' + (sp ? '<svg viewBox="0 0 200 28" preserveAspectRatio="none" aria-hidden="true">' +
-					'<path d="' + sp.area + '" fill="var(--fg)" fill-opacity=".05"/><path d="' + sp.line + '" fill="none" stroke="var(--muted)" stroke-width="1.25" vector-effect="non-scaling-stroke"/></svg>' : '') +
-				'</div></button>';
+			// a live range shows the latest value, a past range its average
+			html += tile(k.icon, k.label + (live ? ' now' : ', average'), f0(live ? s.last : s.avg), r.unit,
+				(live ? 'Average ' + f0(s.avg) + ' · ' : '') + 'Highest ' + f0(r.high != null ? r.high : s.max), 'data-chart="' + k.chart + '"',
+				sp ? '<svg viewBox="0 0 200 28" preserveAspectRatio="none" aria-hidden="true"><path d="' + sp.area + '" fill="var(--fg)" fill-opacity=".05"/><path d="' + sp.line + '" fill="none" stroke="var(--muted)" stroke-width="1.25" vector-effect="non-scaling-stroke"/></svg>' : '');
 		});
+		if (state.stats) html += tile('plane', 'Total aircraft', fmtCount(state.stats.unique), '', fmtCount(state.stats.new) + ' new · ' + rangeName(), 'data-tab="aircraft"', '');
 		var box = $('tiles');
 		box.innerHTML = html;
-		each(box.querySelectorAll('.tile'), function (b) { b.onclick = function () { focusChart(b.dataset.chart); }; });
+		each(box.querySelectorAll('.tile'), function (b) {
+			b.onclick = function () { if (b.dataset.tab) setTab(b.dataset.tab); else focusChart(b.dataset.chart); };
+		});
 	}
 
 	function focusChart(id) {
 		var c = state.charts[id];
 		if (!c) return;
+		if (c.def.tab !== state.tab) setTab(c.def.tab);
 		if (state.collapsed[c.def.section]) toggleSection(c.def.section);
 		c.card.scrollIntoView({ behavior: 'smooth', block: 'center' });
 		c.card.classList.remove('flash');
@@ -987,16 +618,18 @@
 
 	// ------------------------------------------------------------ layout
 
+	function d_group(def, sec) { return def.g || sec.group; }
+
 	function buildLayout() {
 		var toc = $('toc');
-		['overview', 'graphs', 'system'].forEach(function (t) { $(t + '-sections').innerHTML = ''; });
+		['graphs', 'system'].forEach(function (t) { $(t + '-sections').innerHTML = ''; });
 		toc.innerHTML = '';
 		state.charts = {};
 		var groups = state.manifest.groups || {};
 		SECTIONS.forEach(function (sec) {
 			var ids = groups[sec.group];
 			if (!ids) return;
-			var defs = sec.charts.filter(function (d) { return chartAvailable(d, ids); });
+			var defs = sec.charts.filter(function (d) { var gi = groups[d.g || sec.group]; return gi && chartAvailable(d, gi); });
 			if (!defs.length) return;
 			var s = el('section', 'section' + (state.collapsed[sec.id] ? ' collapsed' : ''));
 			s.id = 'sec-' + sec.id;
@@ -1008,7 +641,7 @@
 			s.appendChild(head);
 			var grid = el('div', 'grid');
 			defs.forEach(function (def) {
-				def.group = sec.group;
+				def.group = d_group(def, sec);
 				def.section = sec.id;
 				def.tab = sec.tab;
 				grid.appendChild(makeCard(def));
@@ -1018,7 +651,7 @@
 			if (half.length % 2) state.charts[half[half.length - 1].id].card.classList.add('wide');
 			s.appendChild(grid);
 			$(sec.tab + '-sections').appendChild(s);
-			if (sec.tab !== 'graphs') return;
+			return;
 			var a = el('a', null, icon(sec.icon) + esc(sec.title));
 			a.href = '#sec-' + sec.id;
 			a.onclick = function (e) {
@@ -1300,7 +933,7 @@
 							if (v == null) return;
 							val = meta.tip(v);
 							if (r.env && r.env.lo[idx] != null && r.env.hi[idx] != null && r.env.hi[idx] !== r.env.lo[idx]) {
-								extra = '<div class="sub">range ' + esc(meta.tip(r.env.lo[idx])) + ' - ' + esc(meta.tip(r.env.hi[idx])) + '</div>';
+								extra = '<div class="sub">between ' + esc(meta.tip(r.env.lo[idx])) + ' and ' + esc(meta.tip(r.env.hi[idx])) + '</div>';
 							}
 						}
 						html += '<div class="r"><span class="sw' + (r.band || r.box ? ' box' : '') + '" style="background:' + r.color + '"></span><span class="n">' +
@@ -1383,10 +1016,8 @@
 		var tip = spec.tip || fmt;
 
 		// header: unit, and the current value unless a stat tile already shows it
-		if (c.def.id === 'range' || c.def.id === 'uat_range') c.unit.textContent = rangeUnit().name;
-		else if (c.def.id === 'temp') c.unit.textContent = tempUnit() === '°F' ? 'degrees Fahrenheit' : 'degrees Celsius';
 		var st = spec.stat || { items: [] };
-		if (!c.def.kpi && st.now != null && st.now !== '-') {
+		if (state.preset && st.now != null && st.now !== '-') {
 			c.now.innerHTML = esc(st.now) + '<small>' + esc(st.nowUnit || st.unit || '') + '</small>';
 			c.now.hidden = false;
 		} else c.now.hidden = true;
@@ -1722,7 +1353,7 @@
 			updateStatus();
 			updateFooter();
 			state.lastViews = views;
-			if (state.tab === 'overview') { renderTiles(views); renderOverview(); }
+			if (state.tab === 'overview') renderOverview();
 			var ctx = { hasAirspy: !!(views.adsb && views.adsb.has('cpu_airspy')) };
 			Object.keys(state.charts).forEach(function (id) {
 				var c = state.charts[id];
@@ -1928,8 +1559,8 @@
 	var STATUS_WORD = { ok: 'OK', warn: 'Warning', crit: 'Critical', off: 'No data' };
 
 	function renderOverview() {
+		renderTiles(state.lastViews);
 		renderHealth();
-		renderHighlights();
 		renderNowCard();
 	}
 
@@ -2000,53 +1631,11 @@
 		});
 	}
 
-	function renderHighlights() {
-		var card = $('highlights-card'), v = state.lastViews && state.lastViews.adsb, s = state.stats;
-		var rows = [];
-		if (v) {
-			var msgs = 0, n = 0, peak = null, peakT = null;
-			var loc = v.col('msg_local') || [], rem = v.col('msg_remote') || [];
-			var am = v.has('ac_total_max') ? v.col('ac_total_max') : (v.col('ac_total') || []);
-			for (var i = 0; i < v.x.length; i++) {
-				if (loc[i] != null || rem[i] != null) { msgs += ((loc[i] || 0) + (rem[i] || 0)) * v.step; n++; }
-				if (am[i] != null && (peak == null || am[i] > peak)) { peak = am[i]; peakT = v.x[i]; }
-			}
-			rows.push(['activity', 'Messages decoded', fmtCount(msgs), n ? 'about ' + fmtNum(msgs / (n * v.step), 0) + ' per second' : '']);
-			if (peak != null) rows.push(['trending', 'Busiest moment', fmtNum(peak, 0) + ' aircraft', fmtTime(peakT)]);
-		}
-		if (s) {
-			rows.push(['plane', 'Different aircraft', fmtCount(s.unique), fmtCount(s.new) + ' seen for the first time']);
-			var t = s.types && s.types[0];
-			if (t) rows.push(['tag', 'Most common type', t.type, (t.desc || '') + ' · ' + fmtCount(t.n) + ' aircraft']);
-			var o = s.operators && s.operators[0];
-			if (o) rows.push(['building', 'Most common airline', AIRLINES[o.op] || o.op, fmtCount(o.n) + ' aircraft · ' + fmtCount(o.flights) + ' flights']);
-			var f = s.furthest && s.furthest[0];
-			if (f) rows.push(['crosshair', 'Furthest aircraft', distStr(f.value), (f.reg || f.hex.toUpperCase()) + (f.type ? ' · ' + f.type : ''), f]);
-			var h = s.highest && s.highest[0];
-			if (h) rows.push(['mountain', 'Highest aircraft', Math.round(h.value).toLocaleString('en-US') + ' ft', (h.reg || h.hex.toUpperCase()) + (h.type ? ' · ' + h.type : ''), h]);
-			var r = s.regulars && s.regulars[0];
-			if (r && r.visits > 1) rows.push(['repeat', 'Seen most often', r.reg || r.hex.toUpperCase(), fmtCount(r.visits) + ' visits' + (r.type ? ' · ' + r.type : ''), r]);
-			if (s.military) rows.push(['shield', 'Military aircraft', fmtCount(s.military), '']);
-		}
-		if (!rows.length) { card.hidden = true; return; }
-		card.innerHTML = '<div class="card-head">' + icon('sparkles') + '<span class="card-title">Highlights</span><span class="card-unit">' + esc(rangeName()) + '</span></div>' +
-			'<ul class="hl">' + rows.map(function (x) {
-				var link = x[4] && fr24Url(x[4]);
-				return '<li><span class="hl-ico">' + icon(x[0]) + '</span><span class="hl-k">' + esc(x[1]) + '</span><span class="hl-v">' + esc(x[2]) +
-					(link ? ' <a class="ext" href="' + esc(link) + '" target="_blank" rel="noopener noreferrer" title="Open on Flightradar24" aria-label="Open on Flightradar24">' + icon('external') + '</a>' : '') +
-					'<span class="hl-s">' + esc(x[3] || '') + '</span></span></li>';
-			}).join('') + '</ul>' +
-			(s ? '<button class="btn ghost sm more" id="go-aircraft">All aircraft statistics ' + icon('arrow') + '</button>' : '');
-		card.hidden = false;
-		var go = $('go-aircraft');
-		if (go) go.onclick = function () { setTab('aircraft'); };
-	}
-
 	function renderNowCard() {
 		var card = $('now-card'), nowd = state.acnow;
 		if (!nowd) { card.hidden = true; return; }
 		var cur = nowd.list || [];
-		card.innerHTML = '<div class="card-head">' + icon('radio') + '<span class="card-title">Right now</span><span class="card-unit">' +
+		card.innerHTML = '<div class="card-head">' + icon('radio') + '<span class="card-title">Aircraft right now</span><span class="card-unit">' +
 			esc(nowd.count + ' aircraft · ' + nowd.with_pos + ' with a position' + (nowd.military ? ' · ' + nowd.military + ' military' : '')) + '</span></div>' +
 			'<div class="card-body flush">' + table([{ h: 'Aircraft' }, { h: 'Type' }, { h: 'Altitude', cls: 'num' }, { h: 'Speed', cls: 'num' }, { h: 'Distance', cls: 'num' }],
 				cur.slice(0, 10).map(function (a) {
@@ -2141,16 +1730,15 @@
 		if (!s) return null;
 		var lines = ['section,rank,name,detail,value'];
 		var add = function (section, list, f) { (list || []).forEach(function (x, i) { var r = f(x); lines.push([section, i + 1, r[0], r[1], r[2]].map(csvCell).join(',')); }); };
-		[['different aircraft', s.unique], ['first time seen', s.new], ['types', s.types_count], ['callsigns', s.flights], ['visits', s.visits], ['military', s.military]]
+		[['total aircraft', s.unique], ['new aircraft', s.new], ['types', s.types_count], ['flight numbers', s.flights], ['military', s.military]]
 			.forEach(function (x) { lines.push(['totals', '', x[0], '', x[1]].map(csvCell).join(',')); });
 		add('types', s.types, function (t) { return [t.type, t.desc, t.n]; });
-		add('operators', s.operators, function (o) { return [o.op, AIRLINES[o.op] || '', o.n]; });
-		add('seen most often', s.regulars, function (a) { return [a.reg || a.hex, a.type, a.visits]; });
+		add('airlines', s.operators, function (o) { return [o.op, AIRLINES[o.op] || '', o.n]; });
+		add('most seen', s.regulars, function (a) { return [a.reg || a.hex, a.type, a.visits]; });
 		add('furthest nm', s.furthest, function (a) { return [a.reg || a.hex, a.type, a.value]; });
 		add('highest ft', s.highest, function (a) { return [a.reg || a.hex, a.type, a.value]; });
 		add('fastest kt', s.fastest, function (a) { return [a.reg || a.hex, a.type, a.value]; });
-		add('first time seen', s.newest, function (a) { return [a.reg || a.hex, a.type, new Date(a.first * 1000).toISOString()]; });
-		add('rare types', s.rare, function (a) { return [a.reg || a.hex, a.type, new Date(a.last * 1000).toISOString()]; });
+		add('new aircraft', s.newest, function (a) { return [a.reg || a.hex, a.type, new Date(a.first * 1000).toISOString()]; });
 		add('military', s.military_list, function (a) { return [a.reg || a.hex, a.type, new Date(a.last * 1000).toISOString()]; });
 		return lines.join('\n');
 	}
@@ -2222,56 +1810,49 @@
 
 		tiles.className = 'today';
 		tiles.innerHTML = statCells('', [
-			{ k: 'Different aircraft', icon: 'plane', v: esc(fmtCount(w.unique)) },
-			{ k: 'First time seen', icon: 'sparkles', v: esc(fmtCount(w.new)), s: 'never seen before' },
-			{ k: 'Types', icon: 'tag', v: esc(fmtCount(w.types_count)) },
-			{ k: 'Callsigns', icon: 'list', v: esc(fmtCount(w.flights)) },
-			{ k: 'Visits', icon: 'repeat', v: esc(fmtCount(w.visits)), s: w.unique ? (w.visits / w.unique).toFixed(1) + ' per aircraft' : '', title: 'A visit ends when an aircraft is not heard for 30 minutes' },
-			{ k: 'Military', icon: 'shield', v: esc(fmtCount(w.military)) },
+			{ k: 'Total aircraft', icon: 'plane', v: esc(fmtCount(w.unique)) },
+			{ k: 'New aircraft', icon: 'sparkles', v: esc(fmtCount(w.new)) },
+			{ k: 'Aircraft types', icon: 'tag', v: esc(fmtCount(w.types_count)) },
+			{ k: 'Flight numbers', icon: 'list', v: esc(fmtCount(w.flights)) },
+			{ k: 'Military aircraft', icon: 'shield', v: esc(fmtCount(w.military)) },
 		]);
 
-		var html = '';
+		var unit = w.series ? w.series.unit : 'day';
+		var html = acCard('Total aircraft per ' + unit, 'calendar', seriesSvg(w.series), '', { pad: true, wide: true });
 		var topT = (w.types || [])[0];
-		html += acCard('Aircraft types', 'tag',
+		html += acCard('Most common types', 'tag',
 			table([{ h: '#', cls: 'rank' }, { h: 'Type' }, { h: 'Description' }, { h: 'Aircraft', cls: 'num' }],
 				(w.types || []).map(function (t, i) {
 					return { bar: topT ? t.n / topT.n : 0, cells: [String(i + 1), '<span class="mono">' + esc(t.type) + '</span>', '<span class="dim">' + esc(t.desc || '') + '</span>', esc(fmtCount(t.n))] };
-				}), 'No type information. Types need readsb with an aircraft database (--db-file).'), 'by different aircraft');
+				}), 'No type information. Types need readsb with an aircraft database (--db-file).'));
 		var topO = (w.operators || [])[0];
-		html += acCard('Operators', 'building',
+		html += acCard('Most common airlines', 'building',
 			table([{ h: '#', cls: 'rank' }, { h: 'Code' }, { h: 'Airline' }, { h: 'Aircraft', cls: 'num' }, { h: 'Flights', cls: 'num' }],
 				(w.operators || []).map(function (o, i) {
 					return { bar: topO ? o.n / topO.n : 0, cells: [String(i + 1), '<span class="mono">' + esc(o.op) + '</span>', '<span class="dim">' + esc(AIRLINES[o.op] || '') + '</span>', esc(fmtCount(o.n)), esc(fmtCount(o.flights))] };
-				}), 'No airline callsigns in this range'), 'from callsigns');
-		html += acCard('Seen most often', 'repeat',
-			table([{ h: '#', cls: 'rank' }, { h: 'Aircraft' }, { h: 'Type' }, { h: 'Visits', cls: 'num' }, { h: 'Days', cls: 'num' }],
-				(w.regulars || []).map(function (a, i) { return { cells: [String(i + 1), acName(a), typeCell(a), esc(fmtCount(a.visits)), esc(fmtCount(a.days))] }; })),
-			'a visit ends after 30 min unheard');
-		html += acCard('Furthest', 'crosshair',
+				}), 'No airline callsigns in this range'));
+		html += acCard('Most seen aircraft', 'repeat',
+			table([{ h: '#', cls: 'rank' }, { h: 'Aircraft' }, { h: 'Type' }, { h: 'Times seen', cls: 'num' }, { h: 'Days', cls: 'num' }],
+				(w.regulars || []).map(function (a, i) { return { cells: [String(i + 1), acName(a), typeCell(a), esc(fmtCount(a.visits)), esc(fmtCount(a.days))] }; })));
+		html += acCard('Furthest aircraft', 'crosshair',
 			table([{ h: '#', cls: 'rank' }, { h: 'Aircraft' }, { h: 'Type' }, { h: 'Distance', cls: 'num' }],
 				(w.furthest || []).map(function (a, i) { return { cells: [String(i + 1), acName(a), typeCell(a), esc(distStr(a.value))] }; })));
-		html += acCard('Highest', 'mountain',
+		html += acCard('Highest aircraft', 'mountain',
 			table([{ h: '#', cls: 'rank' }, { h: 'Aircraft' }, { h: 'Type' }, { h: 'Altitude', cls: 'num' }],
 				(w.highest || []).map(function (a, i) { return { cells: [String(i + 1), acName(a), typeCell(a), esc(Math.round(a.value).toLocaleString('en-US')) + ' ft'] }; })));
-		html += acCard('Fastest', 'zap',
-			table([{ h: '#', cls: 'rank' }, { h: 'Aircraft' }, { h: 'Type' }, { h: 'Ground speed', cls: 'num' }],
+		html += acCard('Fastest aircraft', 'zap',
+			table([{ h: '#', cls: 'rank' }, { h: 'Aircraft' }, { h: 'Type' }, { h: 'Speed', cls: 'num' }],
 				(w.fastest || []).map(function (a, i) { return { cells: [String(i + 1), acName(a), typeCell(a), esc(fmtNum(a.value, 0)) + ' kt'] }; })));
-		html += acCard('Altitudes', 'mountain', altSvg(w.altitudes), 'share of time at each altitude', { pad: true });
-		html += acCard('First time seen', 'sparkles',
+		html += acCard('Time at each altitude', 'mountain', altSvg(w.altitudes), '', { pad: true });
+		if ((w.newest || []).length) html += acCard('New aircraft', 'sparkles',
 			table([{ h: 'Aircraft' }, { h: 'Type' }, { h: 'First seen', cls: 'num' }],
 				(w.newest || []).map(function (a) { return { cells: [acName(a), typeCell(a), '<span title="' + esc(fmtTime(a.first, { year: true })) + '">' + esc(fmtAgoTs(a.first)) + '</span>'] }; }),
-				'No new aircraft in this range'), 'newest first');
-		html += acCard('Rare types', 'trophy',
-			table([{ h: 'Type' }, { h: 'Aircraft' }, { h: 'Last seen', cls: 'num' }],
-				(w.rare || []).map(function (a) { return { cells: ['<span class="mono">' + esc(a.type) + '</span> <span class="dim">' + esc(a.desc || '') + '</span>', acName(a), esc(fmtAgoTs(a.last))] }; }),
-				'No one-of-a-kind types in this range'), 'only one of its type ever seen');
-		html += acCard('Military', 'shield',
+				'No new aircraft in this range'));
+		if ((w.military_list || []).length) html += acCard('Military aircraft', 'shield',
 			table([{ h: 'Aircraft' }, { h: 'Type' }, { h: 'Last seen', cls: 'num' }],
 				(w.military_list || []).map(function (a) { return { cells: [acName(a), typeCell(a), esc(fmtAgoTs(a.last))] }; }),
-				'No military aircraft in this range'), 'from the aircraft database flags');
-		var unit = w.series ? w.series.unit : 'day';
-		html += acCard('Aircraft per ' + unit, 'calendar', seriesSvg(w.series), 'new and returning aircraft', { pad: true, wide: true });
-		if (w.by_hour) html += acCard('Time of day', 'clock', hourSvg(w.by_hour, w.by_hour_typical || {}), 'average aircraft per hour, this range vs the last 4 weeks', { pad: true, wide: true });
+				'No military aircraft in this range'));
+		if (w.by_hour) html += acCard('Busiest hours', 'clock', hourSvg(w.by_hour, w.by_hour_typical || {}), 'average aircraft in each hour of the day', { pad: true, wide: true });
 		grid.innerHTML = html;
 	}
 
@@ -2310,7 +1891,7 @@
 		var bins = (series && series.bins) || [];
 		if (!bins.length) return '<div class="empty-tbl">Nothing logged in this range yet</div>';
 		var unit = series.unit, W = 1000, H = 160, pad = 22, n = bins.length;
-		var slots = Math.max(n, unit === 'hour' ? 24 : 14), bw = (W - 10) / slots, maxV = 0;
+		var bw = (W - 10) / n, maxV = 0;
 		bins.forEach(function (d) { if (d.unique > maxV) maxV = d.unique; });
 		var step = niceStep(maxV || 1, 3);
 		var label = function (d) {
@@ -2323,28 +1904,29 @@
 			var gy = H - pad - g / maxV * (H - pad - 8);
 			h += '<line class="grid-l" x1="5" x2="' + (W - 5) + '" y1="' + gy.toFixed(1) + '" y2="' + gy.toFixed(1) + '" stroke-dasharray="2 4"/><text x="' + (W - 6) + '" y="' + (gy - 3).toFixed(1) + '" text-anchor="end">' + fmtCount(g) + '</text>';
 		}
-		var barW = Math.max(1, Math.min(bw - 2, 40));
+		var barW = Math.max(1, Math.min(bw * 0.8, 120));
 		bins.forEach(function (d, i) {
 			var x = 5 + i * bw + (bw - barW) / 2, uh = maxV ? d.unique / maxV * (H - pad - 8) : 0, nh = maxV ? Math.min(d.new, d.unique) / maxV * (H - pad - 8) : 0;
-			var tip = tipHtml(unit === 'hour' ? fmtTime(d.t) : unit === 'week' ? 'Week of ' + label(d) : label(d), [
-				[cssVar('--muted'), 'Different aircraft', fmtCount(d.unique)], [C(1), 'First time seen', fmtCount(d.new)]]);
+			var tip = tipHtml(unit === 'hour' ? fmtTime(d.t) : label(d), [
+				[cssVar('--muted'), 'Total aircraft', fmtCount(d.unique)], [C(1), 'New aircraft', fmtCount(d.new)]]);
 			h += '<g data-tip="' + esc(tip) + '"><rect class="bar" x="' + x.toFixed(1) + '" y="' + (H - pad - uh).toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + Math.max(0, uh - nh).toFixed(1) + '" rx="1.5" fill="' + cssVar('--muted') + '" fill-opacity=".5"/>' +
 				'<rect class="bar" x="' + x.toFixed(1) + '" y="' + (H - pad - nh).toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + nh.toFixed(1) + '" rx="1.5" fill="' + C(1) + '"/></g>';
 		});
 		h += '<line class="grid-l" x1="5" x2="' + (W - 5) + '" y1="' + (H - pad) + '" y2="' + (H - pad) + '"/>';
 		// a few labels, never overlapping
-		var maxLabels = Math.min(n, 6), seen = {};
+		var maxLabels = Math.min(n, 10), seen = {};
 		for (var j = 0; j < maxLabels; j++) {
 			var idx = maxLabels === 1 ? 0 : Math.round(j * (n - 1) / (maxLabels - 1));
 			if (seen[idx]) continue;
 			seen[idx] = 1;
 			var cx = 5 + idx * bw + bw / 2;
 			var anchor = n === 1 ? 'middle' : j === 0 ? 'start' : j === maxLabels - 1 ? 'end' : 'middle';
-			if (anchor === 'start') cx = Math.max(5, cx - bw / 2);
-			if (anchor === 'end') cx = Math.min(W - 5, cx + bw / 2);
+			if (bw > 60) anchor = 'middle';
+			else if (anchor === 'start') cx = Math.max(5, cx - bw / 2);
+			else if (anchor === 'end') cx = Math.min(W - 5, cx + bw / 2);
 			h += '<text x="' + cx.toFixed(1) + '" y="' + (H - 6) + '" text-anchor="' + anchor + '">' + esc(label(bins[idx])) + '</text>';
 		}
-		h += '</svg><div class="legend-inline"><span><i style="background:' + cssVar('--muted') + ';opacity:.5"></i>Seen before</span><span><i style="background:' + C(1) + '"></i>First time</span></div>';
+		h += '</svg><div class="legend-inline"><span><i style="background:' + cssVar('--muted') + ';opacity:.5"></i>Seen before</span><span><i style="background:' + C(1) + '"></i>New</span></div>';
 		return h;
 	}
 
@@ -2357,14 +1939,14 @@
 		for (var j = 0; j < 24; j++) {
 			var v = avg[String(j)], x = 5 + j * bw + 2;
 			if (v == null) continue;
-			h += '<rect class="bar" data-tip="' + esc(tipHtml((j < 10 ? '0' : '') + j + ':00 - ' + (j < 10 ? '0' : '') + j + ':59', [[C(1), 'This range, average', fmtNum(v, 0)], [cssVar('--muted'), 'Last 4 weeks, average', fmtNum(typical[String(j)], 0)]])) + '" x="' + x.toFixed(1) + '" y="' + y(v).toFixed(1) + '" width="' + (bw - 4).toFixed(1) + '" height="' + (H - pad - y(v)).toFixed(1) + '" rx="2" fill="' + C(1) + '" fill-opacity="' + (j === nowH ? 0.5 : 0.8) + '"></rect>';
+			h += '<rect class="bar" data-tip="' + esc(tipHtml((j < 10 ? '0' : '') + j + ':00 - ' + (j < 10 ? '0' : '') + j + ':59', [[C(1), 'Selected range', fmtNum(v, 0)], [cssVar('--muted'), 'Last 4 weeks', fmtNum(typical[String(j)], 0)]])) + '" x="' + x.toFixed(1) + '" y="' + y(v).toFixed(1) + '" width="' + (bw - 4).toFixed(1) + '" height="' + (H - pad - y(v)).toFixed(1) + '" rx="2" fill="' + C(1) + '" fill-opacity="' + (j === nowH ? 0.5 : 0.8) + '"></rect>';
 		}
 		var pts = [];
 		for (var k = 0; k < 24; k++) if (typical[String(k)] != null) pts.push((5 + k * bw + bw / 2).toFixed(1) + ',' + y(typical[String(k)]).toFixed(1));
 		if (pts.length > 1) h += '<polyline points="' + pts.join(' ') + '" fill="none" stroke="' + cssVar('--muted') + '" stroke-width="1.5" stroke-dasharray="5 4"/>';
 		h += '<line class="grid-l" x1="5" x2="' + (W - 5) + '" y1="' + (H - pad) + '" y2="' + (H - pad) + '"/>';
 		for (var t = 0; t < 24; t += 3) h += '<text x="' + (5 + t * bw + bw / 2).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle">' + (t < 10 ? '0' : '') + t + ':00</text>';
-		h += '</svg><div class="legend-inline"><span><i style="background:' + C(1) + '"></i>This range</span><span><i style="background:none;border-top:2px dashed ' + cssVar('--muted') + ';height:0;border-radius:0"></i>Last 4 weeks</span></div>';
+		h += '</svg><div class="legend-inline"><span><i style="background:' + C(1) + '"></i>Selected range</span><span><i style="background:none;border-top:2px dashed ' + cssVar('--muted') + ';height:0;border-radius:0"></i>Last 4 weeks</span></div>';
 		return h;
 	}
 

@@ -106,7 +106,7 @@ curl 'http://pi:8542/api/stats?range=24h'
 Returns totals (`unique`, `new`, `types_count`, `flights`, `visits`,
 `military`), leaderboards (`types`, `operators`, `regulars`, `furthest`,
 `highest`, `fastest`), lists (`newest`, `rare`, `military_list`), `altitudes`
-(time per 1000 ft band), `series` (aircraft per hour/day/week) and, for ranges
+(time per 1000 ft band), `series` (aircraft per hour or day) and, for ranges
 within the last 90 days, `by_hour` and `by_hour_typical`. Distances are nautical
 miles, altitudes feet, speeds knots, times unix seconds.
 

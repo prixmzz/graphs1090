@@ -12,9 +12,8 @@ its own service, and the classic graphs1090 page keeps working as before.
 - Tabs: Overview, Graphs, Aircraft and System
 - A timeline strip for the time range: drag the window, pull its edges, or use the 1h to All buttons
 - Drag across a chart to zoom in; finer detail loads automatically
-- Aircraft statistics: different aircraft per day, types, operators, regulars, records
-  (furthest, highest, fastest), first-time and rare aircraft, military, altitudes and
-  activity by hour
+- Aircraft statistics: total aircraft per day, most common types and airlines, most seen
+  aircraft, furthest, highest and fastest, new and military aircraft, busiest hours
 - Optional smoothing
 - An ⓘ panel on every chart explains what it shows, what each line means and
   which RRD file the data comes from
@@ -60,7 +59,7 @@ Aircraft types and registrations need readsb with an aircraft database
 (`--db-file`), which ultrafeeder and adsb.im images use.
 Aircraft statistics follow the time range menu. Preset ranges are worked out every
 15 seconds to 15 minutes depending on their length; custom ranges are calculated on request by the built-in web server
-(port 8542). Hourly detail is kept for 90 days, daily detail for about two years.
+(port 8542). Ten-minute detail is kept for 90 days, daily detail for about two years.
 
 The same service runs a small built-in web server on port 8542, so no web
 server setup is needed. Set `HTTP_PORT=0` to turn it off.

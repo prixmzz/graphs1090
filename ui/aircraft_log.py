@@ -35,7 +35,8 @@ SESSION_GAP = 1800      # an aircraft unseen for 30 minutes starts a new visit
 STALE = 60              # ignore aircraft not heard for a minute
 SECTOR = 5              # degrees per range sector
 KEEP_DAYS = 800         # daily detail
-KEEP_HOURLY_DAYS = 90   # hourly detail
+KEEP_HOURLY_DAYS = 90   # fine detail
+SLOT = 600              # seconds per slot in the *_hour tables (column "hour" is the slot start)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS aircraft (
@@ -181,7 +182,7 @@ class AircraftLog:
             return
         t = int(now - (seen or 0))
         day = day_of(t)
-        hour = t - t % 3600
+        hour = t - t % SLOT
         dist, brg = self._geo(ac)
         alt = num(ac.get("alt_baro"))
         if alt is None:
@@ -330,7 +331,8 @@ def range_stats(db, t_from, t_to, now=None):
         return {"hex": r[0], "reg": r[1], "type": r[2], "desc": r[3], "flight": r[4]}
 
     if hourly:
-        h0, h1 = int(t_from - t_from % 3600), int(t_to)
+        # nearest slot, so a range is right to within half a slot
+        h0, h1 = int(round(t_from / SLOT) * SLOT), int(t_to)
         seen, fl, w, wa = "seen_hour", "flights_hour", "hour >= ? AND hour <= ?", (h0, h1)
     else:
         seen, fl, w, wa = "seen_day", "flights", "day >= ? AND day <= ?", (day_of(t_from), day_of(t_to))
@@ -383,31 +385,29 @@ def range_stats(db, t_from, t_to, now=None):
     span = t_to - t_from
     if hourly and span <= 3 * 86400:
         unit, size = "hour", 3600
-        bins = q("SELECT hour, COUNT(DISTINCT hex) FROM seen_hour WHERE %s GROUP BY hour ORDER BY hour" % w, wa)
+        bins = q("SELECT hour - hour %% 3600 k, COUNT(DISTINCT hex) FROM seen_hour WHERE %s GROUP BY k ORDER BY k" % w, wa)
         new = dict(q("SELECT first_seen - first_seen % 3600, COUNT(*) FROM aircraft WHERE first_seen >= ? AND first_seen <= ? GROUP BY 1",
                      (int(t_from), int(t_to))))
         out["series"] = {"unit": unit, "bins": [{"t": r[0], "unique": r[1], "new": new.get(r[0], 0)} for r in bins]}
     else:
-        week = span > 120 * 86400
-        key = "strftime('%Y-%W', day)" if week else "day"
-        bins = q("SELECT %s k, MIN(day), COUNT(DISTINCT hex) FROM seen_day WHERE day >= ? AND day <= ? GROUP BY k ORDER BY k" % key,
-                 (day_of(t_from), day_of(t_to)))
-        nkey = "strftime('%Y-%W', first_seen, 'unixepoch', 'localtime')" if week else "date(first_seen, 'unixepoch', 'localtime')"
+        bins = q("SELECT day, COUNT(*) FROM seen_day WHERE day >= ? AND day <= ? GROUP BY day ORDER BY day",
+                 (day_of(t_from + 86399), day_of(t_to)))  # whole days only, plus today
+        nkey = "date(first_seen, 'unixepoch', 'localtime')"
         new = dict(q("SELECT %s, COUNT(*) FROM aircraft WHERE first_seen >= ? AND first_seen <= ? GROUP BY 1" % nkey, (int(t_from), int(t_to))))
-        out["series"] = {"unit": "week" if week else "day",
-                         "bins": [{"day": r[1], "unique": r[2], "new": new.get(r[0], 0)} for r in bins]}
+        out["series"] = {"unit": "day",
+                         "bins": [{"day": r[0], "unique": r[1], "new": new.get(r[0], 0)} for r in bins]}
 
     # time of day: average different aircraft per hour of day in the range, against the last 4 weeks
     if hourly:
         def by_hour(a, b):
-            rows = q("SELECT hour, COUNT(DISTINCT hex) FROM seen_hour WHERE hour >= ? AND hour <= ? GROUP BY hour", (a, b))
+            rows = q("SELECT hour - hour % 3600 k, COUNT(DISTINCT hex) FROM seen_hour WHERE hour >= ? AND hour <= ? GROUP BY k", (a, b))
             tot, cnt = [0.0] * 24, [0] * 24
             for h, n in rows:
                 lh = time.localtime(h).tm_hour
                 tot[lh] += n
                 cnt[lh] += 1
             return {str(i): round(tot[i] / cnt[i], 1) for i in range(24) if cnt[i]}
-        out["by_hour"] = by_hour(int(t_from - t_from % 3600), int(t_to))
+        out["by_hour"] = by_hour(h0, h1)
         out["by_hour_typical"] = by_hour(int(now - 28 * 86400), int(now))
     out["since"] = q("SELECT MIN(first_seen) FROM aircraft")[0][0]
     out["logged"] = q("SELECT COUNT(*) FROM aircraft")[0][0]
